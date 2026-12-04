@@ -10,6 +10,10 @@
       <default>120</default>
       <summary>Opacity of the thumbnail while it is dragged, 255 keeps it fully opaque</summary>
     </key>
+    <key name="lock-last-workspace" type="b">
+      <default>false</default>
+      <summary>Prevent the last workspace from being dragged</summary>
+    </key>
     <key name="drag-threshold" type="i">
       <range min="1" max="64"/>
       <default>12</default>

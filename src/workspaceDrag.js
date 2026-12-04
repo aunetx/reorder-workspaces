@@ -5,6 +5,9 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ThumbnailsBox} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
+
+const DEFAULT_DRAG_OPACITY = 120;
+
 export class WorkspaceDragController {
     constructor(settings) {
         this._settings = settings;
@@ -137,6 +140,11 @@ export class WorkspaceDragController {
         if (!thumbnail)
             return Clutter.EVENT_PROPAGATE;
 
+        if (this._settings.get_boolean('lock-last-workspace') &&
+            thumbnail.metaWorkspace.index() ===
+            global.workspace_manager.n_workspaces - 1)
+            return Clutter.EVENT_PROPAGATE;
+
         this._pressed = true;
         this._pressPosition = [stageX, stageY];
         this._draggedThumbnail = thumbnail;
@@ -213,8 +221,15 @@ export class WorkspaceDragController {
         this._dragging = true;
         this._dropIndex = this._draggedThumbnail.metaWorkspace.index();
 
+        let dragOpacity = DEFAULT_DRAG_OPACITY;
         try {
-            this._draggedThumbnail.opacity = this._settings.get_int('drag-opacity');
+            dragOpacity = this._settings.get_int('drag-opacity');
+        } catch (e) {
+            console.warn(`reorder-workspaces: failed to read drag-opacity: ${e}`);
+        }
+
+        try {
+            this._draggedThumbnail.opacity = dragOpacity;
         } catch {
             // The thumbnail may have been destroyed meanwhile
         }
@@ -222,6 +237,10 @@ export class WorkspaceDragController {
         const [trueWidth, trueHeight] = this._draggedThumbnail.get_transformed_size();
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
+
+        // Clones override the source paint opacity with their own, so the
+        // opacity has to be set on the drag actor as well
+        this._dragActor.opacity = dragOpacity;
 
         // A clone maps the source allocation onto its own allocation, which
         // defaults to the source preferred size; WorkspaceThumbnail requests
@@ -244,7 +263,8 @@ export class WorkspaceDragController {
         console.debug(`reorder-workspaces: drag start, ` +
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
             `transformed ${trueWidth}x${trueHeight}, ` +
-            `drag actor ${this._dragActor.width}x${this._dragActor.height}`);
+            `drag actor ${this._dragActor.width}x${this._dragActor.height}, ` +
+            `opacity ${dragOpacity}`);
 
         this._updateDropIndicator(this._dropIndex);
     }
@@ -261,7 +281,18 @@ export class WorkspaceDragController {
         if (toIndex !== fromIndex) {
             global.workspace_manager.reorder_workspace(workspace, toIndex);
             this._appendEmptyWorkspaceIfNeeded();
+            this._syncWorkspacesViews();
         }
+    }
+
+    _syncWorkspacesViews() {
+        // The main view scales the workspaces from their index distance to
+        // the active one, which is only recomputed when the scroll
+        // adjustment changes; reordering the workspaces around the active
+        // one does not move it, so force the scale resync here
+        const views = Main.overview._overview?.controls?._workspacesDisplay
+            ?._workspacesViews;
+        views?.forEach(view => view?._updateWorkspacesState?.());
     }
 
     _appendEmptyWorkspaceIfNeeded() {

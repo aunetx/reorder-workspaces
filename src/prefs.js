@@ -29,9 +29,16 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         opacity.subtitle = _('Opacity of the thumbnail while it is dragged, 255 keeps it fully opaque');
         settings.bind('drag-opacity', opacity, 'value', Gio.SettingsBindFlags.DEFAULT);
 
+        const lockLast = new Adw.SwitchRow({
+            title: _('Lock the last workspace'),
+            subtitle: _('Prevent the trailing workspace from being dragged'),
+        });
+        settings.bind('lock-last-workspace', lockLast, 'active', Gio.SettingsBindFlags.DEFAULT);
+
         group.add(showIndicator);
         group.add(threshold);
         group.add(opacity);
+        group.add(lockLast);
         page.add(group);
         window.add(page);
     }
