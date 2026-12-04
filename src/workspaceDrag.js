@@ -264,7 +264,8 @@ export class WorkspaceDragController {
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
             `transformed ${trueWidth}x${trueHeight}, ` +
             `drag actor ${this._dragActor.width}x${this._dragActor.height}, ` +
-            `opacity ${dragOpacity}`);
+            `opacity ${dragOpacity}, ` +
+            `paint opacity ${this._dragActor.get_paint_opacity()}`);
 
         this._updateDropIndicator(this._dropIndex);
     }
