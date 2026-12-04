@@ -1,0 +1,17 @@
+{
+  "description": "Reorder the workspaces from the overview, by dragging the workspace thumbnails.",
+  "gettext-domain": "reorder-workspaces@aunetx",
+  "name": "Reorder Workspaces",
+  "settings-schema": "org.gnome.shell.extensions.reorder-workspaces",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "url": "https://github.com/aunetx/reorder-workspaces",
+  "uuid": "reorder-workspaces@aunetx",
+  "version": 1
+}

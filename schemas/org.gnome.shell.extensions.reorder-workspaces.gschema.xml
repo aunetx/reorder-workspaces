@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.reorder-workspaces" path="/org/gnome/shell/extensions/reorder-workspaces/">
+    <key name="show-placeholder" type="b">
+      <default>true</default>
+      <summary>Show the insertion indicator while dragging a workspace</summary>
+    </key>
+    <key name="drag-threshold" type="i">
+      <range min="1" max="64"/>
+      <default>12</default>
+      <summary>Distance in pixels before a press becomes a drag</summary>
+    </key>
+  </schema>
+</schemalist>
