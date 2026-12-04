@@ -8,6 +8,7 @@ import {ThumbnailsBox} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.j
 
 
 const DEFAULT_DRAG_THRESHOLD = 8;
+const DEFAULT_BACKDROP_OPACITY = 0.3;
 
 export class WorkspaceDragController {
     constructor(settings) {
@@ -28,6 +29,7 @@ export class WorkspaceDragController {
         this._grabOffsetY = 0;
         this._dragFrame = null;
         this._frameBorder = 0;
+        this._indicatorWasVisible = false;
     }
 
     enable() {
@@ -244,6 +246,7 @@ export class WorkspaceDragController {
             backdropBoost = this._settings.get_double('backdrop-opacity');
         } catch (e) {
             console.warn(`reorder-workspaces: failed to read backdrop-opacity: ${e}`);
+            backdropBoost = DEFAULT_BACKDROP_OPACITY;
         }
         const baseAlpha = background.alpha / 255;
         const backdropAlpha = backdropBoost >= 0
@@ -276,6 +279,19 @@ export class WorkspaceDragController {
             // The thumbnail may have been destroyed meanwhile
         }
 
+        // The active workspace border is a separate indicator actor, painted
+        // by the box on top of the thumbnail slot, so hide it while the
+        // active workspace itself is dragged
+        try {
+            this._indicatorWasVisible =
+                !!this._thumbnailsBox._indicator?.visible &&
+                this._draggedThumbnail.metaWorkspace.active;
+            if (this._indicatorWasVisible)
+                this._thumbnailsBox._indicator.visible = false;
+        } catch {
+            // The indicator may be gone
+        }
+
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
 
@@ -300,7 +316,7 @@ export class WorkspaceDragController {
             this._dragActor.x - this._frameBorder,
             this._dragActor.y - this._frameBorder);
 
-        console.debug(`reorder-workspaces: drag start, ` +
+        console.info(`reorder-workspaces: drag start, ` +
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
             `transformed ${trueWidth}x${trueHeight}, ` +
             `drag actor ${this._dragActor.width}x${this._dragActor.height}, ` +
@@ -368,6 +384,14 @@ export class WorkspaceDragController {
         } catch {
             // The thumbnail may have been destroyed meanwhile
         }
+
+        try {
+            if (this._thumbnailsBox?._indicator && this._indicatorWasVisible)
+                this._thumbnailsBox._indicator.visible = true;
+        } catch {
+            // The indicator may be gone
+        }
+        this._indicatorWasVisible = false;
 
         if (this._dragFrame) {
             this._dragFrame.destroy();

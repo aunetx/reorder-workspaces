@@ -21,7 +21,8 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         settings.bind('show-placeholder', showIndicator, 'active', Gio.SettingsBindFlags.DEFAULT);
 
         const opacityRow = new Adw.ActionRow({title: _('Dragged backdrop opacity')});
-        const opacityAdjustment = Gtk.Adjustment.new(0.3, -1, 1, 0.05, 0.1, 0);
+        const opacityDefault = settings.get_default_value('backdrop-opacity').get_double();
+        const opacityAdjustment = Gtk.Adjustment.new(opacityDefault, -1, 1, 0.05, 0.1, 0);
         const opacityScale = new Gtk.Scale({
             orientation: Gtk.Orientation.HORIZONTAL,
             adjustment: opacityAdjustment,
@@ -32,6 +33,7 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         });
         settings.bind('backdrop-opacity', opacityAdjustment, 'value',
             Gio.SettingsBindFlags.DEFAULT);
+        opacityScale.add_mark(opacityDefault, Gtk.PositionType.TOP, _('Default'));
         opacityRow.add_suffix(opacityScale);
 
         const lockLast = new Adw.SwitchRow({
