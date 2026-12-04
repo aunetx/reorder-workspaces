@@ -4,6 +4,8 @@ BUILD_DIR = build
 ZIP = $(BUILD_DIR)/$(UUID).shell-extension.zip
 SCHEMA = schemas/org.gnome.shell.extensions.$(NAME).gschema.xml
 
+SRC_EXTRAS = $(filter-out extension.js prefs.js stylesheet.css,$(notdir $(wildcard src/*)))
+
 ifeq ($(UUID),)
 $(error Could not read "uuid" from metadata.json)
 endif
@@ -23,7 +25,8 @@ pack:
 	cd src && gnome-extensions pack --force --out-dir=../$(BUILD_DIR) \
 		--schema=../$(SCHEMA) \
 		--extra-source=../$(BUILD_DIR)/metadata.json \
-		--extra-source=../LICENSE
+		--extra-source=../LICENSE \
+		$(foreach entry,$(SRC_EXTRAS),--extra-source=./$(entry))
 
 
 # GNOME replaces an installed version that extensions.gnome.org doesn't know with the released one,
