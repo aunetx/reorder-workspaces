@@ -243,17 +243,21 @@ export class WorkspaceDragController {
 
         const [trueWidth, trueHeight] = this._draggedThumbnail.get_transformed_size();
 
-        // Opaque backdrop and accent border behind the dragged thumbnail, so
-        // that it stands out from the strip even at full opacity
+        // Backdrop and accent border behind the dragged thumbnail, so that
+        // it stands out from the strip. Use the exact background the
+        // thumbnail resolves to (color and alpha), so that themes and
+        // blur-my-shell overrides are respected; paint no background when
+        // the theme does not define one
         const themeNode = this._draggedThumbnail.get_theme_node();
         const background = themeNode.get_background_color();
         const radius = themeNode.get_border_radius(St.Corner.TOPLEFT);
-        this._dragFrame = new St.Widget({
-            style_class: 'workspace-thumbnail',
-            style: `background-color: rgb(${background.red}, ${background.green}, ${background.blue});` +
-                `border: 3px solid -st-accent-color; border-radius: ${radius}px;`,
-            reactive: false,
-        });
+        let frameStyle = `border: 3px solid -st-accent-color;` +
+            `border-radius: ${radius}px;`;
+        if (background.alpha > 0)
+            frameStyle += `background-color: rgba(${background.red}, ` +
+                `${background.green}, ${background.blue}, ` +
+                `${(background.alpha / 255).toFixed(3)});`;
+        this._dragFrame = new St.Widget({style: frameStyle, reactive: false});
         Main.uiGroup.add_child(this._dragFrame);
         this._frameBorder = this._dragFrame.get_theme_node()
             .get_border_width(St.Side.TOP);
