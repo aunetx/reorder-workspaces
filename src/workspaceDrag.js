@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
+import St from 'gi://St';
 
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -25,6 +26,8 @@ export class WorkspaceDragController {
         this._blockedClonePress = false;
         this._grabOffsetX = 0;
         this._grabOffsetY = 0;
+        this._dragFrame = null;
+        this._frameBorder = 0;
     }
 
     enable() {
@@ -179,10 +182,14 @@ export class WorkspaceDragController {
 
     _onDragMotion(event) {
         const [x, y] = event.get_coords();
-        if (this._dragActor)
+        if (this._dragActor) {
             this._dragActor.set_position(
                 x - this._grabOffsetX,
                 y - this._grabOffsetY);
+            this._dragFrame?.set_position(
+                this._dragActor.x - this._frameBorder,
+                this._dragActor.y - this._frameBorder);
+        }
         this._dropIndex = this._insertIndexAt(x);
         this._updateDropIndicator(this._dropIndex);
     }
@@ -235,12 +242,32 @@ export class WorkspaceDragController {
         }
 
         const [trueWidth, trueHeight] = this._draggedThumbnail.get_transformed_size();
+
+        // Opaque backdrop and accent border behind the dragged thumbnail, so
+        // that it stands out from the strip even at full opacity
+        const themeNode = this._draggedThumbnail.get_theme_node();
+        const background = themeNode.get_background_color();
+        const radius = themeNode.get_border_radius(St.Corner.TOPLEFT);
+        this._dragFrame = new St.Widget({
+            style_class: 'workspace-thumbnail',
+            style: `background-color: rgb(${background.red}, ${background.green}, ${background.blue});` +
+                `border: 3px solid -st-accent-color; border-radius: ${radius}px;`,
+            reactive: false,
+        });
+        Main.uiGroup.add_child(this._dragFrame);
+        this._frameBorder = this._dragFrame.get_theme_node()
+            .get_border_width(St.Side.TOP);
+        this._dragFrame.set_size(
+            this._draggedThumbnail.width + 2 * this._frameBorder,
+            this._draggedThumbnail.height + 2 * this._frameBorder);
+
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
 
         // Clones override the source paint opacity with their own, so the
         // opacity has to be set on the drag actor as well
         this._dragActor.opacity = dragOpacity;
+        this._dragFrame.opacity = dragOpacity;
 
         // A clone maps the source allocation onto its own allocation, which
         // defaults to the source preferred size; WorkspaceThumbnail requests
@@ -259,6 +286,9 @@ export class WorkspaceDragController {
         this._dragActor.set_position(
             this._pressPosition[0] - this._grabOffsetX,
             this._pressPosition[1] - this._grabOffsetY);
+        this._dragFrame.set_position(
+            this._dragActor.x - this._frameBorder,
+            this._dragActor.y - this._frameBorder);
 
         console.debug(`reorder-workspaces: drag start, ` +
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
@@ -319,6 +349,11 @@ export class WorkspaceDragController {
     }
 
     _endDrag() {
+        if (this._dragFrame) {
+            this._dragFrame.destroy();
+            this._dragFrame = null;
+        }
+
         if (this._dragActor) {
             this._dragActor.destroy();
             this._dragActor = null;
@@ -349,6 +384,8 @@ export class WorkspaceDragController {
         this._blockedClonePress = false;
         this._grabOffsetX = 0;
         this._grabOffsetY = 0;
+        this._dragFrame = null;
+        this._frameBorder = 0;
     }
 
     _thumbnailAt(localX) {
