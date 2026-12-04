@@ -241,13 +241,14 @@ export class WorkspaceDragController {
 
         let backdropBoost = 0;
         try {
-            backdropBoost = this._settings.get_int('backdrop-opacity');
+            backdropBoost = this._settings.get_double('backdrop-opacity');
         } catch (e) {
             console.warn(`reorder-workspaces: failed to read backdrop-opacity: ${e}`);
         }
         const baseAlpha = background.alpha / 255;
-        const backdropAlpha = Math.min(1,
-            baseAlpha + (1 - baseAlpha) * (backdropBoost / 255));
+        const backdropAlpha = backdropBoost >= 0
+            ? baseAlpha + (1 - baseAlpha) * backdropBoost
+            : baseAlpha * (1 + backdropBoost);
 
         let frameStyle = `border: 3px solid -st-accent-color;` +
             `border-radius: ${radius}px;`;

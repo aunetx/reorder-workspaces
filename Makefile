@@ -33,6 +33,9 @@ pack:
 # but leaves an extension without a version alone
 user-install: METADATA_FILTER = s/,[[:space:]]*"version"[[:space:]]*:[[:space:]]*[0-9]+//; s/"version"[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]*,[[:space:]]*//
 user-install: pack
+	# Wipe the installed extension, so that a stale compiled schema cannot
+	# survive a --force reinstall
+	rm -rf "$${XDG_DATA_HOME:-$$HOME/.local/share}/gnome-shell/extensions/$(UUID)"
 	rm -rf "$${XDG_DATA_HOME:-$$HOME/.local/share}/gnome-shell/extension-updates/$(UUID)"
 	gnome-extensions install --force $(ZIP)
 

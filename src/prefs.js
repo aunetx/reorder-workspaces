@@ -19,10 +19,19 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         });
         settings.bind('show-placeholder', showIndicator, 'active', Gio.SettingsBindFlags.DEFAULT);
 
-        const opacity = Adw.SpinRow.new_with_range(0, 255, 5);
-        opacity.title = _('Dragged backdrop opacity');
-        opacity.subtitle = _('Relative increase of the backdrop opacity, from the themed value (0) to fully opaque (255)');
-        settings.bind('backdrop-opacity', opacity, 'value', Gio.SettingsBindFlags.DEFAULT);
+        const opacityRow = new Adw.ActionRow({title: _('Dragged backdrop opacity')});
+        const opacityAdjustment = Gtk.Adjustment.new(0.3, -1, 1, 0.05, 0.1, 0);
+        const opacityScale = new Gtk.Scale({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            adjustment: opacityAdjustment,
+            digits: 2,
+            hexpand: true,
+            width_request: 240,
+            valign: Gtk.Align.CENTER,
+        });
+        settings.bind('backdrop-opacity', opacityAdjustment, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        opacityRow.add_suffix(opacityScale);
 
         const lockLast = new Adw.SwitchRow({
             title: _('Lock the last workspace'),
@@ -31,7 +40,7 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         settings.bind('lock-last-workspace', lockLast, 'active', Gio.SettingsBindFlags.DEFAULT);
 
         group.add(showIndicator);
-        group.add(opacity);
+        group.add(opacityRow);
         group.add(lockLast);
         page.add(group);
         window.add(page);
