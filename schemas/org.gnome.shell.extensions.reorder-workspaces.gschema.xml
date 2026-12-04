@@ -5,6 +5,11 @@
       <default>true</default>
       <summary>Show the insertion indicator while dragging a workspace</summary>
     </key>
+    <key name="drag-opacity" type="i">
+      <range min="0" max="255"/>
+      <default>120</default>
+      <summary>Opacity of the thumbnail while it is dragged, 255 keeps it fully opaque</summary>
+    </key>
     <key name="drag-threshold" type="i">
       <range min="1" max="64"/>
       <default>12</default>

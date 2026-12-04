@@ -1,11 +1,9 @@
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ThumbnailsBox} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
-
-
-const DRAGGED_OPACITY = 120;
 
 export class WorkspaceDragController {
     constructor(settings) {
@@ -22,6 +20,8 @@ export class WorkspaceDragController {
         this._dragActorHeight = 0;
         this._dropIndex = -1;
         this._blockedClonePress = false;
+        this._grabOffsetX = 0;
+        this._grabOffsetY = 0;
     }
 
     enable() {
@@ -173,8 +173,8 @@ export class WorkspaceDragController {
         const [x, y] = event.get_coords();
         if (this._dragActor)
             this._dragActor.set_position(
-                x - this._dragActorWidth / 2,
-                y - this._dragActorHeight / 2);
+                x - this._grabOffsetX,
+                y - this._grabOffsetY);
         this._dropIndex = this._insertIndexAt(x);
         this._updateDropIndicator(this._dropIndex);
     }
@@ -214,7 +214,7 @@ export class WorkspaceDragController {
         this._dropIndex = this._draggedThumbnail.metaWorkspace.index();
 
         try {
-            this._draggedThumbnail.opacity = DRAGGED_OPACITY;
+            this._draggedThumbnail.opacity = this._settings.get_int('drag-opacity');
         } catch {
             // The thumbnail may have been destroyed meanwhile
         }
@@ -231,9 +231,15 @@ export class WorkspaceDragController {
         Main.uiGroup.add_child(this._dragActor);
         this._dragActorWidth = this._draggedThumbnail.width;
         this._dragActorHeight = this._draggedThumbnail.height;
+
+        // Keep the cursor at the same place on the thumbnail as when the
+        // drag started
+        const [thumbX, thumbY] = this._draggedThumbnail.get_transformed_position();
+        this._grabOffsetX = this._pressPosition[0] - thumbX;
+        this._grabOffsetY = this._pressPosition[1] - thumbY;
         this._dragActor.set_position(
-            this._pressPosition[0] - this._dragActorWidth / 2,
-            this._pressPosition[1] - this._dragActorHeight / 2);
+            this._pressPosition[0] - this._grabOffsetX,
+            this._pressPosition[1] - this._grabOffsetY);
 
         console.debug(`reorder-workspaces: drag start, ` +
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
@@ -252,8 +258,24 @@ export class WorkspaceDragController {
 
         if (toIndex > fromIndex)
             toIndex -= 1;
-        if (toIndex !== fromIndex)
+        if (toIndex !== fromIndex) {
             global.workspace_manager.reorder_workspace(workspace, toIndex);
+            this._appendEmptyWorkspaceIfNeeded();
+        }
+    }
+
+    _appendEmptyWorkspaceIfNeeded() {
+        const workspaceManager = global.workspace_manager;
+        if (!Meta.prefs_get_dynamic_workspaces())
+            return;
+
+        // Dynamic workspaces always keep an empty one at the end, which
+        // reordering does not trigger on its own
+        const last = workspaceManager.get_workspace_by_index(
+            workspaceManager.n_workspaces - 1);
+        if (last?.list_windows().length > 0)
+            workspaceManager.append_new_workspace(
+                false, global.display.get_current_time());
     }
 
     _cancelDrag() {
@@ -293,6 +315,8 @@ export class WorkspaceDragController {
         this._draggedThumbnail = null;
         this._dropIndex = -1;
         this._blockedClonePress = false;
+        this._grabOffsetX = 0;
+        this._grabOffsetY = 0;
     }
 
     _thumbnailAt(localX) {

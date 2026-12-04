@@ -24,8 +24,14 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         threshold.subtitle = _('Distance in pixels before a press becomes a drag');
         settings.bind('drag-threshold', threshold, 'value', Gio.SettingsBindFlags.DEFAULT);
 
+        const opacity = Adw.SpinRow.new_with_range(0, 255, 5);
+        opacity.title = _('Dragged thumbnail opacity');
+        opacity.subtitle = _('Opacity of the thumbnail while it is dragged, 255 keeps it fully opaque');
+        settings.bind('drag-opacity', opacity, 'value', Gio.SettingsBindFlags.DEFAULT);
+
         group.add(showIndicator);
         group.add(threshold);
+        group.add(opacity);
         page.add(group);
         window.add(page);
     }
