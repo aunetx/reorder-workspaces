@@ -9,7 +9,8 @@ Supports GNOME Shell 45–50.
 
 ## Features
 
-- **Drag and drop reordering** — press a workspace thumbnail in the overview, drag it to its new position and release it there
+- **Drag and drop reordering** — press anywhere in the workspace thumbnails in the overview, drag to the new position and release, with the workspace following the cursor
+- **Workspaces only** — window clones in the thumbnails cannot be dragged away, and windows cannot be dropped on the thumbnails strip anymore
 - **Insertion indicator** — a placeholder shows where the workspace will land while dragging (can be disabled)
 - **Nothing else changes** — only the order of the workspaces is affected, the windows are left untouched
 - **Works with dynamic workspaces** — reordering uses the workspace manager, so it behaves exactly like the shell expects
