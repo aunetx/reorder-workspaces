@@ -219,21 +219,26 @@ export class WorkspaceDragController {
             // The thumbnail may have been destroyed meanwhile
         }
 
-        // WorkspaceThumbnail allocates itself at the porthole size and
-        // shrinks with a scale transformation, which Clutter.Clone does not
-        // inherit, so apply the on-screen scale to the drag actor explicitly
         const [trueWidth, trueHeight] = this._draggedThumbnail.get_transformed_size();
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
-        this._dragActor.set_scale(
-            trueWidth / this._draggedThumbnail.width,
-            trueHeight / this._draggedThumbnail.height);
+
+        // A clone maps the source allocation onto its own allocation, which
+        // defaults to the source preferred size; WorkspaceThumbnail requests
+        // the porthole size, so force the real thumbnail size explicitly
+        this._dragActor.set_size(
+            this._draggedThumbnail.width, this._draggedThumbnail.height);
         Main.uiGroup.add_child(this._dragActor);
-        this._dragActorWidth = trueWidth;
-        this._dragActorHeight = trueHeight;
+        this._dragActorWidth = this._draggedThumbnail.width;
+        this._dragActorHeight = this._draggedThumbnail.height;
         this._dragActor.set_position(
-            this._pressPosition[0] - trueWidth / 2,
-            this._pressPosition[1] - trueHeight / 2);
+            this._pressPosition[0] - this._dragActorWidth / 2,
+            this._pressPosition[1] - this._dragActorHeight / 2);
+
+        console.debug(`reorder-workspaces: drag start, ` +
+            `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
+            `transformed ${trueWidth}x${trueHeight}, ` +
+            `drag actor ${this._dragActor.width}x${this._dragActor.height}`);
 
         this._updateDropIndicator(this._dropIndex);
     }

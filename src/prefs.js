@@ -1,8 +1,6 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
-import {gettext as _} from 'resource:///org/gnome/shell/Extensions/js/extensions/prefs.js';
-
-import {ExtensionPreferences} from 'resource:///org/gnome/shell/Extensions/js/extensions/prefs.js';
+import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 
 export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
