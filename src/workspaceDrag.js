@@ -267,6 +267,15 @@ export class WorkspaceDragController {
             this._draggedThumbnail.width + 2 * this._frameBorder,
             this._draggedThumbnail.height + 2 * this._frameBorder);
 
+        // The workspace is moved, not copied: hide the original thumbnail
+        // while keeping its allocated slot in the strip. The clone keeps its
+        // own paint opacity, so this does not affect the dragged actor
+        try {
+            this._draggedThumbnail.opacity = 0;
+        } catch {
+            // The thumbnail may have been destroyed meanwhile
+        }
+
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
 
@@ -295,7 +304,11 @@ export class WorkspaceDragController {
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
             `transformed ${trueWidth}x${trueHeight}, ` +
             `drag actor ${this._dragActor.width}x${this._dragActor.height}, ` +
-            `backdrop alpha ${backdropAlpha.toFixed(3)}`);
+            `background rgba(${background.red}, ${background.green}, ` +
+            `${background.blue}, ${(background.alpha / 255).toFixed(3)}), ` +
+            `backdrop boost ${backdropBoost.toFixed(2)}, ` +
+            `backdrop alpha ${backdropAlpha.toFixed(3)}, ` +
+            `style ${frameStyle}`);
 
         this._updateDropIndicator(this._dropIndex);
     }
@@ -349,6 +362,13 @@ export class WorkspaceDragController {
     }
 
     _endDrag() {
+        try {
+            if (this._draggedThumbnail)
+                this._draggedThumbnail.opacity = 255;
+        } catch {
+            // The thumbnail may have been destroyed meanwhile
+        }
+
         if (this._dragFrame) {
             this._dragFrame.destroy();
             this._dragFrame = null;
