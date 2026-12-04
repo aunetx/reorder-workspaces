@@ -8,8 +8,12 @@ ifeq ($(UUID),)
 $(error Could not read "uuid" from metadata.json)
 endif
 
+# Nested session: GNOME 49+ runs inside mutter-devkit, older versions use --nested
+SHELL_VERSION := $(shell gnome-shell --version 2>/dev/null | sed 's/[^0-9]*\([0-9]*\).*/\1/')
+SHELL_ARGS ?= $(shell [ "$(SHELL_VERSION)" -ge 49 ] 2>/dev/null && echo --devkit || echo --nested --wayland)
+
 .DEFAULT_GOAL := pack
-.PHONY: pack user-install install test-prefs remove clean
+.PHONY: pack user-install install test-prefs test-shell test-shell-session remove clean
 
 
 pack:
@@ -34,6 +38,15 @@ install: user-install
 
 test-prefs: user-install
 	gnome-extensions prefs $(UUID)
+
+
+TEST_SHELL_MODE ?= auto
+test-shell: pack
+	sh scripts/test-shell.sh "$(UUID)" "$(ZIP)" "$(TEST_SHELL_MODE)"
+
+
+test-shell-session: install
+	dbus-run-session -- sh scripts/test-shell-session.sh $(UUID) $(SHELL_ARGS)
 
 
 remove:

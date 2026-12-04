@@ -39,6 +39,7 @@ Open the overview, press the thumbnail of the workspace you want to move at the 
 - `make pack` — build the installable zip
 - `make install` — build and install for the current user
 - `make test-prefs` — open the preferences of an installed build
+- `make test-shell` / `make test-shell-session` — run the extension in a nested GNOME Shell
 - `make remove` — remove the installed extension
 - `make clean` — remove the build artifacts
 
