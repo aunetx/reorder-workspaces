@@ -1,6 +1,8 @@
 import Clutter from 'gi://Clutter';
 
+import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {ThumbnailsBox} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
 
 const DRAGGED_OPACITY = 120;
@@ -15,11 +17,13 @@ export class WorkspaceDragController {
         this._dragging = false;
         this._pressPosition = null;
         this._draggedThumbnail = null;
+        this._dragActor = null;
         this._dropIndex = -1;
-        this._shellClickAction = null;
+        this._blockedClonePress = false;
     }
 
     enable() {
+        this._blockWindowDragAndDrop();
         this._overviewSignalIds.push(
             Main.overview.connect('showing', () => this._connectToThumbnailsBox()),
             Main.overview.connect('hiding', () => this._cancelDrag()));
@@ -31,6 +35,7 @@ export class WorkspaceDragController {
         this._overviewSignalIds.forEach(id => this._disconnect(Main.overview, id));
         this._overviewSignalIds = [];
         this._disconnectFromThumbnailsBox();
+        this._unblockWindowDragAndDrop();
         this._settings = null;
     }
 
@@ -59,6 +64,36 @@ export class WorkspaceDragController {
         this._boxSignalIds.forEach(id => this._disconnect(this._thumbnailsBox, id));
         this._boxSignalIds = [];
         this._thumbnailsBox = null;
+    }
+
+    _blockWindowDragAndDrop() {
+        const proto = ThumbnailsBox.prototype;
+
+        this._originalHandleDragOver = proto.handleDragOver;
+        proto.handleDragOver = function (source, actor, x, y, time) {
+            if (source?.metaWindow)
+                return DND.DragMotionResult.CONTINUE;
+            return this._originalHandleDragOver.call(this, source, actor, x, y, time);
+        };
+
+        this._originalAcceptDrop = proto.acceptDrop;
+        proto.acceptDrop = function (source, actor, x, y, time) {
+            if (source?.metaWindow)
+                return false;
+            return this._originalAcceptDrop.call(this, source, actor, x, y, time);
+        };
+    }
+
+    _unblockWindowDragAndDrop() {
+        const proto = ThumbnailsBox.prototype;
+        if (this._originalHandleDragOver) {
+            proto.handleDragOver = this._originalHandleDragOver;
+            this._originalHandleDragOver = null;
+        }
+        if (this._originalAcceptDrop) {
+            proto.acceptDrop = this._originalAcceptDrop;
+            this._originalAcceptDrop = null;
+        }
     }
 
     _onCapturedEvent(event) {
@@ -91,14 +126,27 @@ export class WorkspaceDragController {
         if (!box?.mapped || !thumbnails || thumbnails.length < 2)
             return Clutter.EVENT_PROPAGATE;
 
-        const [ok, localX, localY] = box.transform_stage_point(...event.get_coords());
-        const thumbnail = ok ? this._thumbnailAt(localX, localY) : null;
+        const [stageX, stageY] = event.get_coords();
+        const [ok, localX, localY] = box.transform_stage_point(stageX, stageY);
+        if (!ok || localX < 0 || localX > box.width || localY < 0 || localY > box.height)
+            return Clutter.EVENT_PROPAGATE;
+
+        const thumbnail = this._thumbnailAt(localX);
         if (!thumbnail)
             return Clutter.EVENT_PROPAGATE;
 
         this._pressed = true;
-        this._pressPosition = event.get_coords();
+        this._pressPosition = [stageX, stageY];
         this._draggedThumbnail = thumbnail;
+
+        // Swallow presses on window clones so that they cannot be dragged
+        // away; the workspace drag takes over, and simple clicks are handled
+        // on release
+        if (this._isOverWindowClone(thumbnail, stageX, stageY)) {
+            this._blockedClonePress = true;
+            return Clutter.EVENT_STOP;
+        }
+
         return Clutter.EVENT_PROPAGATE;
     }
 
@@ -120,7 +168,11 @@ export class WorkspaceDragController {
     }
 
     _onDragMotion(event) {
-        const [x] = event.get_coords();
+        const [x, y] = event.get_coords();
+        if (this._dragActor)
+            this._dragActor.set_position(
+                x - this._draggedThumbnail.width / 2,
+                y - this._draggedThumbnail.height / 2);
         this._dropIndex = this._insertIndexAt(x);
         this._updateDropIndicator(this._dropIndex);
     }
@@ -130,7 +182,24 @@ export class WorkspaceDragController {
             return Clutter.EVENT_PROPAGATE;
 
         if (!this._dragging) {
+            const blocked = this._blockedClonePress;
+            const thumbnail = this._draggedThumbnail;
+            const [stageX, stageY] = event.get_coords();
             this._resetPressState();
+
+            if (blocked) {
+                // The press was swallowed, so activate the workspace here
+                // when it was a simple click, like the shell would have
+                const box = this._thumbnailsBox;
+                const [ok, localX, localY] = box
+                    ? box.transform_stage_point(stageX, stageY)
+                    : [false, 0, 0];
+                if (ok && localX >= 0 && localX <= box.width &&
+                    localY >= 0 && localY <= box.height)
+                    thumbnail?.activate(event.get_time());
+                return Clutter.EVENT_STOP;
+            }
+
             return Clutter.EVENT_PROPAGATE;
         }
 
@@ -142,12 +211,19 @@ export class WorkspaceDragController {
         this._dragging = true;
         this._dropIndex = this._draggedThumbnail.metaWorkspace.index();
 
-        this._shellClickAction = this._thumbnailsBox.get_actions()
-            .find(action => action instanceof Clutter.ClickAction) ?? null;
-        if (this._shellClickAction)
-            this._shellClickAction.enabled = false;
+        try {
+            this._draggedThumbnail.opacity = DRAGGED_OPACITY;
+        } catch {
+            // The thumbnail may have been destroyed meanwhile
+        }
 
-        this._draggedThumbnail.opacity = DRAGGED_OPACITY;
+        this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
+        this._dragActor.reactive = false;
+        Main.uiGroup.add_child(this._dragActor);
+        this._dragActor.set_position(
+            this._pressPosition[0] - this._draggedThumbnail.width / 2,
+            this._pressPosition[1] - this._draggedThumbnail.height / 2);
+
         this._updateDropIndicator(this._dropIndex);
     }
 
@@ -173,18 +249,22 @@ export class WorkspaceDragController {
     }
 
     _endDrag() {
-        if (this._draggedThumbnail)
-            this._draggedThumbnail.opacity = 255;
+        if (this._dragActor) {
+            this._dragActor.destroy();
+            this._dragActor = null;
+        }
+
+        try {
+            if (this._draggedThumbnail)
+                this._draggedThumbnail.opacity = 255;
+        } catch {
+            // The thumbnail may have been destroyed meanwhile
+        }
 
         const box = this._thumbnailsBox;
         if (box) {
             box._dropPlaceholderPos = -1;
             box.queue_relayout();
-        }
-
-        if (this._shellClickAction) {
-            this._shellClickAction.enabled = true;
-            this._shellClickAction = null;
         }
 
         this._resetPressState();
@@ -196,12 +276,37 @@ export class WorkspaceDragController {
         this._pressPosition = null;
         this._draggedThumbnail = null;
         this._dropIndex = -1;
+        this._blockedClonePress = false;
     }
 
-    _thumbnailAt(localX, localY) {
-        return this._thumbnailsBox._thumbnails.find(thumbnail =>
-            localX >= thumbnail.x && localX <= thumbnail.x + thumbnail.width &&
-            localY >= thumbnail.y && localY <= thumbnail.y + thumbnail.height) ?? null;
+    _thumbnailAt(localX) {
+        const thumbnails = this._thumbnailsBox._thumbnails;
+
+        const thumbnail = thumbnails.find(t =>
+            localX >= t.x && localX <= t.x + t.width);
+        if (thumbnail)
+            return thumbnail;
+
+        // Fall back to the nearest thumbnail, so that a drag can start
+        // anywhere in the strip
+        let nearest = null;
+        let bestDistance = Infinity;
+        for (const t of thumbnails) {
+            const distance = Math.abs(localX - (t.x + t.width / 2));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                nearest = t;
+            }
+        }
+        return nearest;
+    }
+
+    _isOverWindowClone(thumbnail, stageX, stageY) {
+        return (thumbnail._windows ?? []).some(clone => {
+            const [x, y] = clone.get_transformed_position();
+            return stageX >= x && stageX <= x + clone.width &&
+                stageY >= y && stageY <= y + clone.height;
+        });
     }
 
     _insertIndexAt(stageX) {
