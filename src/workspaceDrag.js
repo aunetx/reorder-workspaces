@@ -7,7 +7,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ThumbnailsBox} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
 
-const DEFAULT_DRAG_OPACITY = 120;
+const DEFAULT_DRAG_THRESHOLD = 8;
 
 export class WorkspaceDragController {
     constructor(settings) {
@@ -170,7 +170,7 @@ export class WorkspaceDragController {
         if (!this._dragging) {
             const [x, y] = event.get_coords();
             const [pressX, pressY] = this._pressPosition;
-            const threshold = this._settings.get_int('drag-threshold');
+            const threshold = this._getDndThreshold();
             if (Math.abs(x - pressX) < threshold && Math.abs(y - pressY) < threshold)
                 return Clutter.EVENT_PROPAGATE;
             this._startDrag();
@@ -228,35 +228,36 @@ export class WorkspaceDragController {
         this._dragging = true;
         this._dropIndex = this._draggedThumbnail.metaWorkspace.index();
 
-        let dragOpacity = DEFAULT_DRAG_OPACITY;
-        try {
-            dragOpacity = this._settings.get_int('drag-opacity');
-        } catch (e) {
-            console.warn(`reorder-workspaces: failed to read drag-opacity: ${e}`);
-        }
-
-        try {
-            this._draggedThumbnail.opacity = dragOpacity;
-        } catch {
-            // The thumbnail may have been destroyed meanwhile
-        }
-
         const [trueWidth, trueHeight] = this._draggedThumbnail.get_transformed_size();
 
         // Backdrop and accent border behind the dragged thumbnail, so that
         // it stands out from the strip. Use the exact background the
         // thumbnail resolves to (color and alpha), so that themes and
-        // blur-my-shell overrides are respected; paint no background when
-        // the theme does not define one
+        // blur-my-shell overrides are respected; the backdrop opacity
+        // setting increases it relatively, up to fully opaque
         const themeNode = this._draggedThumbnail.get_theme_node();
         const background = themeNode.get_background_color();
         const radius = themeNode.get_border_radius(St.Corner.TOPLEFT);
+
+        let backdropBoost = 0;
+        try {
+            backdropBoost = this._settings.get_int('backdrop-opacity');
+        } catch (e) {
+            console.warn(`reorder-workspaces: failed to read backdrop-opacity: ${e}`);
+        }
+        const baseAlpha = background.alpha / 255;
+        const backdropAlpha = Math.min(1,
+            baseAlpha + (1 - baseAlpha) * (backdropBoost / 255));
+
         let frameStyle = `border: 3px solid -st-accent-color;` +
             `border-radius: ${radius}px;`;
-        if (background.alpha > 0)
-            frameStyle += `background-color: rgba(${background.red}, ` +
-                `${background.green}, ${background.blue}, ` +
-                `${(background.alpha / 255).toFixed(3)});`;
+        if (backdropAlpha > 0) {
+            const color = background.alpha > 0
+                ? background
+                : {red: 0, green: 0, blue: 0};
+            frameStyle += `background-color: rgba(${color.red}, ` +
+                `${color.green}, ${color.blue}, ${backdropAlpha.toFixed(3)});`;
+        }
         this._dragFrame = new St.Widget({style: frameStyle, reactive: false});
         Main.uiGroup.add_child(this._dragFrame);
         this._frameBorder = this._dragFrame.get_theme_node()
@@ -267,11 +268,6 @@ export class WorkspaceDragController {
 
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
-
-        // Clones override the source paint opacity with their own, so the
-        // opacity has to be set on the drag actor as well
-        this._dragActor.opacity = dragOpacity;
-        this._dragFrame.opacity = dragOpacity;
 
         // A clone maps the source allocation onto its own allocation, which
         // defaults to the source preferred size; WorkspaceThumbnail requests
@@ -298,8 +294,7 @@ export class WorkspaceDragController {
             `thumbnail ${this._draggedThumbnail.width}x${this._draggedThumbnail.height}, ` +
             `transformed ${trueWidth}x${trueHeight}, ` +
             `drag actor ${this._dragActor.width}x${this._dragActor.height}, ` +
-            `opacity ${dragOpacity}, ` +
-            `paint opacity ${this._dragActor.get_paint_opacity()}`);
+            `backdrop alpha ${backdropAlpha.toFixed(3)}`);
 
         this._updateDropIndicator(this._dropIndex);
     }
@@ -363,13 +358,6 @@ export class WorkspaceDragController {
             this._dragActor = null;
         }
 
-        try {
-            if (this._draggedThumbnail)
-                this._draggedThumbnail.opacity = 255;
-        } catch {
-            // The thumbnail may have been destroyed meanwhile
-        }
-
         const box = this._thumbnailsBox;
         if (box) {
             box._dropPlaceholderPos = -1;
@@ -390,6 +378,17 @@ export class WorkspaceDragController {
         this._grabOffsetY = 0;
         this._dragFrame = null;
         this._frameBorder = 0;
+    }
+
+    _getDndThreshold() {
+        // Mimic the default drag and drop behaviour by using the same
+        // system threshold as the shell
+        try {
+            const threshold = Clutter.Settings.get_default().dnd_drag_threshold;
+            return threshold > 0 ? threshold : DEFAULT_DRAG_THRESHOLD;
+        } catch {
+            return DEFAULT_DRAG_THRESHOLD;
+        }
     }
 
     _thumbnailAt(localX) {

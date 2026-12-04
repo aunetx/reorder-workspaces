@@ -19,15 +19,10 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         });
         settings.bind('show-placeholder', showIndicator, 'active', Gio.SettingsBindFlags.DEFAULT);
 
-        const threshold = Adw.SpinRow.new_with_range(1, 64, 1);
-        threshold.title = _('Drag threshold');
-        threshold.subtitle = _('Distance in pixels before a press becomes a drag');
-        settings.bind('drag-threshold', threshold, 'value', Gio.SettingsBindFlags.DEFAULT);
-
         const opacity = Adw.SpinRow.new_with_range(0, 255, 5);
-        opacity.title = _('Dragged thumbnail opacity');
-        opacity.subtitle = _('Opacity of the thumbnail while it is dragged, 255 keeps it fully opaque');
-        settings.bind('drag-opacity', opacity, 'value', Gio.SettingsBindFlags.DEFAULT);
+        opacity.title = _('Dragged backdrop opacity');
+        opacity.subtitle = _('Relative increase of the backdrop opacity, from the themed value (0) to fully opaque (255)');
+        settings.bind('backdrop-opacity', opacity, 'value', Gio.SettingsBindFlags.DEFAULT);
 
         const lockLast = new Adw.SwitchRow({
             title: _('Lock the last workspace'),
@@ -36,7 +31,6 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         settings.bind('lock-last-workspace', lockLast, 'active', Gio.SettingsBindFlags.DEFAULT);
 
         group.add(showIndicator);
-        group.add(threshold);
         group.add(opacity);
         group.add(lockLast);
         page.add(group);
