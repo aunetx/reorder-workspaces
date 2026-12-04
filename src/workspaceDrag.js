@@ -18,6 +18,8 @@ export class WorkspaceDragController {
         this._pressPosition = null;
         this._draggedThumbnail = null;
         this._dragActor = null;
+        this._dragActorWidth = 0;
+        this._dragActorHeight = 0;
         this._dropIndex = -1;
         this._blockedClonePress = false;
     }
@@ -171,8 +173,8 @@ export class WorkspaceDragController {
         const [x, y] = event.get_coords();
         if (this._dragActor)
             this._dragActor.set_position(
-                x - this._draggedThumbnail.width / 2,
-                y - this._draggedThumbnail.height / 2);
+                x - this._dragActorWidth / 2,
+                y - this._dragActorHeight / 2);
         this._dropIndex = this._insertIndexAt(x);
         this._updateDropIndicator(this._dropIndex);
     }
@@ -217,12 +219,21 @@ export class WorkspaceDragController {
             // The thumbnail may have been destroyed meanwhile
         }
 
+        // WorkspaceThumbnail allocates itself at the porthole size and
+        // shrinks with a scale transformation, which Clutter.Clone does not
+        // inherit, so apply the on-screen scale to the drag actor explicitly
+        const [trueWidth, trueHeight] = this._draggedThumbnail.get_transformed_size();
         this._dragActor = new Clutter.Clone({source: this._draggedThumbnail});
         this._dragActor.reactive = false;
+        this._dragActor.set_scale(
+            trueWidth / this._draggedThumbnail.width,
+            trueHeight / this._draggedThumbnail.height);
         Main.uiGroup.add_child(this._dragActor);
+        this._dragActorWidth = trueWidth;
+        this._dragActorHeight = trueHeight;
         this._dragActor.set_position(
-            this._pressPosition[0] - this._draggedThumbnail.width / 2,
-            this._pressPosition[1] - this._draggedThumbnail.height / 2);
+            this._pressPosition[0] - trueWidth / 2,
+            this._pressPosition[1] - trueHeight / 2);
 
         this._updateDropIndicator(this._dropIndex);
     }
@@ -330,6 +341,13 @@ export class WorkspaceDragController {
 
     _updateDropIndicator(index) {
         const box = this._thumbnailsBox;
+
+        // Hide the indicator when the drop would not move the workspace,
+        // that is when it stays inside or right after its own thumbnail
+        const fromIndex = this._draggedThumbnail?.metaWorkspace.index();
+        if (fromIndex !== undefined && (index === fromIndex || index === fromIndex + 1))
+            index = -1;
+
         if (!this._settings.get_boolean('show-placeholder')) {
             box._dropPlaceholderPos = -1;
             return;
