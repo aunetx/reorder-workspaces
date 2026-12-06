@@ -25,6 +25,9 @@ export class WorkspaceDragController {
         this._grabOffsetX = 0;
         this._grabOffsetY = 0;
         this._dragFrame = null;
+        this._frameOffset = 0;
+        this._indicatorWasVisible = false;
+        this._dropAnimation = false;
     }
 
     enable() {
@@ -120,7 +123,7 @@ export class WorkspaceDragController {
     }
 
     _onButtonPress(event) {
-        if (this._pressed || this._dragging)
+        if (this._pressed || this._dragging || this._dropAnimation)
             return Clutter.EVENT_PROPAGATE;
 
         if (event.get_button() !== Clutter.BUTTON_PRIMARY)
@@ -183,7 +186,9 @@ export class WorkspaceDragController {
             this._dragActor.set_position(
                 x - this._grabOffsetX,
                 y - this._grabOffsetY);
-            this._dragFrame?.set_position(this._dragActor.x, this._dragActor.y);
+            this._dragFrame?.set_position(
+                this._dragActor.x - this._frameOffset,
+                this._dragActor.y - this._frameOffset);
         }
         this._dropIndex = this._insertIndexAt(x);
         this._updateDropIndicator(this._dropIndex);
@@ -232,17 +237,56 @@ export class WorkspaceDragController {
         const radius = themeNode.get_border_radius(St.Corner.TOPLEFT);
         const backdropOpacity = this._settings.get_double('backdrop-opacity');
 
+        // The active workspace border is a separate indicator actor, painted
+        // by the box on top of the thumbnail slot; hide it and take over its
+        // style, so that the border follows the dragged thumbnail
+        this._frameOffset = 0;
+        const isActive = this._draggedThumbnail.metaWorkspace.active;
+        try {
+            this._indicatorWasVisible = isActive &&
+                !!this._thumbnailsBox._indicator?.visible;
+            if (this._indicatorWasVisible)
+                this._thumbnailsBox._indicator.visible = false;
+        } catch {
+            // The indicator may be gone
+        }
+
+        const frameParams = {reactive: false, opacity: 0};
+        if (isActive)
+            frameParams.style_class = 'workspace-thumbnail-indicator';
         if (backdropOpacity > 0) {
             const color = background.alpha > 0
                 ? background
                 : {red: 0, green: 0, blue: 0};
-            const frameStyle = `border-radius: ${radius}px;` +
+            // The indicator style brings its own border radius
+            const radiusStyle = isActive ? '' : `border-radius: ${radius}px;`;
+            frameParams.style = radiusStyle +
                 `background-color: rgba(${color.red}, ` +
                 `${color.green}, ${color.blue}, ${backdropOpacity.toFixed(3)});`;
-            this._dragFrame = new St.Widget({style: frameStyle, reactive: false});
+        }
+
+        if (frameParams.style || isActive) {
+            this._dragFrame = new St.Widget(frameParams);
             Main.uiGroup.add_child(this._dragFrame);
+
+            // The backdrop fades in, from the hidden list state to the
+            // dragged one
+            this._dragFrame.ease({
+                opacity: 255,
+                duration: 150,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+
+            // The indicator style surrounds the thumbnail with its padding
+            // and border, like the box allocates it
+            if (isActive) {
+                const indicatorNode = this._dragFrame.get_theme_node();
+                this._frameOffset = indicatorNode.get_padding(St.Side.TOP) +
+                    indicatorNode.get_border_width(St.Side.TOP);
+            }
             this._dragFrame.set_size(
-                this._draggedThumbnail.width, this._draggedThumbnail.height);
+                this._draggedThumbnail.width + 2 * this._frameOffset,
+                this._draggedThumbnail.height + 2 * this._frameOffset);
         }
 
         // The workspace is moved, not copied: hide the original thumbnail
@@ -272,7 +316,9 @@ export class WorkspaceDragController {
         this._dragActor.set_position(
             this._pressPosition[0] - this._grabOffsetX,
             this._pressPosition[1] - this._grabOffsetY);
-        this._dragFrame?.set_position(this._dragActor.x, this._dragActor.y);
+        this._dragFrame?.set_position(
+            this._dragActor.x - this._frameOffset,
+            this._dragActor.y - this._frameOffset);
 
         this._updateDropIndicator(this._dropIndex);
     }
@@ -282,15 +328,45 @@ export class WorkspaceDragController {
         const fromIndex = workspace.index();
         let toIndex = this._dropIndex;
 
-        this._endDrag();
-
         if (toIndex > fromIndex)
             toIndex -= 1;
-        if (toIndex !== fromIndex) {
-            global.workspace_manager.reorder_workspace(workspace, toIndex);
-            this._appendEmptyWorkspaceIfNeeded();
-            this._syncWorkspacesViews();
+
+        this._dragging = false;
+
+        const box = this._thumbnailsBox;
+        if (box) {
+            box._dropPlaceholderPos = -1;
+            box.queue_relayout();
         }
+
+        if (toIndex === fromIndex || !box?._thumbnails?.[toIndex]) {
+            this._endDrag();
+            return;
+        }
+
+        // Drop smoothly: slide the drag actor to the slot the workspace
+        // will occupy, which is the one currently held by the thumbnail at
+        // the target index, then restore the real thumbnail under it
+        const [finalX, finalY] =
+            box._thumbnails[toIndex].get_transformed_position();
+
+        global.workspace_manager.reorder_workspace(workspace, toIndex);
+        this._appendEmptyWorkspaceIfNeeded();
+        this._syncWorkspacesViews();
+
+        this._dropAnimation = true;
+        const animation = {
+            x: finalX,
+            y: finalY,
+            duration: 250,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        };
+        this._dragFrame?.ease(animation);
+        this._dragActor.ease({...animation,
+            onComplete: () => {
+                this._dropAnimation = false;
+                this._endDrag();
+            }});
     }
 
     _syncWorkspacesViews() {
@@ -318,7 +394,12 @@ export class WorkspaceDragController {
     }
 
     _cancelDrag() {
-        if (!this._dragging) {
+        if (this._dropAnimation) {
+            this._dragActor?.remove_all_transitions();
+            this._dragFrame?.remove_all_transitions();
+            this._dropAnimation = false;
+        }
+        if (!this._dragging && !this._dragActor && !this._dragFrame) {
             this._resetPressState();
             return;
         }
@@ -326,6 +407,14 @@ export class WorkspaceDragController {
     }
 
     _endDrag() {
+        try {
+            if (this._thumbnailsBox?._indicator && this._indicatorWasVisible)
+                this._thumbnailsBox._indicator.visible = true;
+        } catch {
+            // The indicator may be gone
+        }
+        this._indicatorWasVisible = false;
+
         try {
             if (this._draggedThumbnail)
                 this._draggedThumbnail.opacity = 255;
@@ -362,6 +451,9 @@ export class WorkspaceDragController {
         this._grabOffsetX = 0;
         this._grabOffsetY = 0;
         this._dragFrame = null;
+        this._frameOffset = 0;
+        this._indicatorWasVisible = false;
+        this._dropAnimation = false;
     }
 
     _getDndThreshold() {
