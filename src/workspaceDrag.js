@@ -346,10 +346,27 @@ export class WorkspaceDragController {
 
         // Drop smoothly: slide the drag actor to the slot the workspace
         // will occupy, which is the one currently held by the thumbnail at
-        // the target index. The list is only reordered once the slide
-        // finishes, so that the layout does not change under the animation,
-        // then the real thumbnail is restored under the drag actor
+        // the target index, and slide the neighbours to the position they
+        // will occupy at the same time. The list is only reordered once the
+        // slides finish, so that the layout does not change under the
+        // animation, then the real thumbnail is restored under the drag actor
         const [finalX, finalY] = target.get_transformed_position();
+        const thumbnails = box._thumbnails;
+
+        if (toIndex !== fromIndex) {
+            const [start, end, step] = toIndex > fromIndex
+                ? [fromIndex + 1, toIndex, -1]
+                : [toIndex, fromIndex - 1, 1];
+            for (let k = start; k <= end; k++) {
+                const neighbour = thumbnails[k];
+                const reference = thumbnails[k + step];
+                neighbour.ease({
+                    translation_x: reference.x - neighbour.x,
+                    duration: 250,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            }
+        }
 
         this._dropAnimation = true;
 
@@ -381,6 +398,14 @@ export class WorkspaceDragController {
                 }
                 if (toIndex !== fromIndex) {
                     global.workspace_manager.reorder_workspace(workspace, toIndex);
+
+                    // The thumbnails are now allocated at their final
+                    // position, so the temporary translations can go
+                    thumbnails.forEach(thumbnail => {
+                        thumbnail.remove_all_transitions();
+                        thumbnail.translation_x = 0;
+                    });
+
                     this._appendEmptyWorkspaceIfNeeded();
                     this._syncWorkspacesViews();
                 }
@@ -417,6 +442,10 @@ export class WorkspaceDragController {
         if (this._dropAnimation) {
             this._dragActor?.remove_all_transitions();
             this._dragFrame?.remove_all_transitions();
+            this._thumbnailsBox?._thumbnails?.forEach(thumbnail => {
+                thumbnail.remove_all_transitions();
+                thumbnail.translation_x = 0;
+            });
             this._dropAnimation = false;
         }
         if (!this._dragging && !this._dragActor && !this._dragFrame) {
@@ -436,8 +465,15 @@ export class WorkspaceDragController {
         this._indicatorWasVisible = false;
 
         try {
-            if (this._draggedThumbnail)
+            if (this._draggedThumbnail) {
                 this._draggedThumbnail.opacity = 255;
+
+                // Force the corners to be repainted, working around the
+                // rendering artifacts left on the rounded corners by the
+                // drag and drop
+                this._draggedThumbnail.queue_redraw();
+                this._thumbnailsBox?.queue_redraw();
+            }
         } catch {
             // The thumbnail may have been destroyed meanwhile
         }
