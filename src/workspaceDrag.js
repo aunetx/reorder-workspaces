@@ -234,7 +234,13 @@ export class WorkspaceDragController {
         // backdrop opacity setting for its opacity
         const themeNode = this._draggedThumbnail.get_theme_node();
         const background = themeNode.get_background_color();
-        const radius = themeNode.get_border_radius(St.Corner.TOPLEFT);
+        // Match the thumbnail rounded corners, which may differ per corner
+        const radii = [
+            themeNode.get_border_radius(St.Corner.TOPLEFT),
+            themeNode.get_border_radius(St.Corner.TOPRIGHT),
+            themeNode.get_border_radius(St.Corner.BOTTOMRIGHT),
+            themeNode.get_border_radius(St.Corner.BOTTOMLEFT),
+        ];
         const backdropOpacity = this._settings.get_double('backdrop-opacity');
 
         // The active workspace border is a separate indicator actor, painted
@@ -258,9 +264,7 @@ export class WorkspaceDragController {
             const color = background.alpha > 0
                 ? background
                 : {red: 0, green: 0, blue: 0};
-            // The indicator style brings its own border radius
-            const radiusStyle = isActive ? '' : `border-radius: ${radius}px;`;
-            frameParams.style = radiusStyle +
+            frameParams.style = `border-radius: ${radii.join('px ')}px;` +
                 `background-color: rgba(${color.red}, ` +
                 `${color.green}, ${color.blue}, ${backdropOpacity.toFixed(3)});`;
         }
@@ -273,7 +277,7 @@ export class WorkspaceDragController {
             // dragged one
             this._dragFrame.ease({
                 opacity: 255,
-                duration: 150,
+                duration: 100,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
 
@@ -334,39 +338,55 @@ export class WorkspaceDragController {
         this._dragging = false;
 
         const box = this._thumbnailsBox;
-        if (box) {
-            box._dropPlaceholderPos = -1;
-            box.queue_relayout();
-        }
-
-        if (toIndex === fromIndex || !box?._thumbnails?.[toIndex]) {
+        const target = box?._thumbnails?.[toIndex];
+        if (!target) {
             this._endDrag();
             return;
         }
 
         // Drop smoothly: slide the drag actor to the slot the workspace
         // will occupy, which is the one currently held by the thumbnail at
-        // the target index, then restore the real thumbnail under it
-        const [finalX, finalY] =
-            box._thumbnails[toIndex].get_transformed_position();
-
-        global.workspace_manager.reorder_workspace(workspace, toIndex);
-        this._appendEmptyWorkspaceIfNeeded();
-        this._syncWorkspacesViews();
+        // the target index. The list is only reordered once the slide
+        // finishes, so that the layout does not change under the animation,
+        // then the real thumbnail is restored under the drag actor
+        const [finalX, finalY] = target.get_transformed_position();
 
         this._dropAnimation = true;
-        const animation = {
+
+        // The backdrop fades out, from the dragged state back to the
+        // hidden list one, while still following the drag actor to its slot
+        this._dragFrame?.ease({
+            opacity: 0,
+            duration: 100,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        this._dragFrame?.ease({
             x: finalX,
             y: finalY,
             duration: 250,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        };
-        this._dragFrame?.ease(animation);
-        this._dragActor.ease({...animation,
+        });
+
+        this._dragActor.ease({
+            x: finalX,
+            y: finalY,
+            duration: 250,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this._dropAnimation = false;
+
+                if (box) {
+                    box._dropPlaceholderPos = -1;
+                    box.queue_relayout();
+                }
+                if (toIndex !== fromIndex) {
+                    global.workspace_manager.reorder_workspace(workspace, toIndex);
+                    this._appendEmptyWorkspaceIfNeeded();
+                    this._syncWorkspacesViews();
+                }
                 this._endDrag();
-            }});
+            },
+        });
     }
 
     _syncWorkspacesViews() {
