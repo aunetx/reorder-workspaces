@@ -392,8 +392,10 @@ export class WorkspaceDragController {
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         this._dragFrame?.ease({
-            x: finalX,
-            y: finalY,
+            // The frame wraps the drag actor with its border, so it targets
+            // the same slot offset by that border
+            x: finalX - this._frameOffset,
+            y: finalY - this._frameOffset,
             duration: 250,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
