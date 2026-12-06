@@ -230,9 +230,15 @@ export class WorkspaceDragController {
             const color = background.alpha > 0
                 ? background
                 : {red: 0, green: 0, blue: 0};
-            frameParams.style = `border-radius: ${radii.join('px ')}px;` +
-                `background-color: rgba(${color.red}, ` +
+            let style = `background-color: rgba(${color.red}, ` +
                 `${color.green}, ${color.blue}, ${backdropOpacity.toFixed(3)});`;
+            // The active indicator keeps the themed radius from its style
+            // class, so that its border blends with the real one; the plain
+            // backdrop matches the thumbnail corners, which may differ per
+            // corner
+            if (!isActive)
+                style += `border-radius: ${radii.join('px ')}px;`;
+            frameParams.style = style;
         }
 
         if (frameParams.style || isActive) {
