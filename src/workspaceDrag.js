@@ -2,9 +2,7 @@ import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {ThumbnailsBox} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
 
 const DEFAULT_DRAG_THRESHOLD = 8;
@@ -31,7 +29,6 @@ export class WorkspaceDragController {
     }
 
     enable() {
-        this._blockWindowDragAndDrop();
         this._overviewSignalIds.push(
             Main.overview.connect('showing', () => this._connectToThumbnailsBox()),
             Main.overview.connect('hiding', () => this._cancelDrag()));
@@ -43,7 +40,6 @@ export class WorkspaceDragController {
         this._overviewSignalIds.forEach(id => this._disconnect(Main.overview, id));
         this._overviewSignalIds = [];
         this._disconnectFromThumbnailsBox();
-        this._unblockWindowDragAndDrop();
         this._settings = null;
     }
 
@@ -72,36 +68,6 @@ export class WorkspaceDragController {
         this._boxSignalIds.forEach(id => this._disconnect(this._thumbnailsBox, id));
         this._boxSignalIds = [];
         this._thumbnailsBox = null;
-    }
-
-    _blockWindowDragAndDrop() {
-        const proto = ThumbnailsBox.prototype;
-
-        this._originalHandleDragOver = proto.handleDragOver;
-        proto.handleDragOver = function (source, actor, x, y, time) {
-            if (source?.metaWindow)
-                return DND.DragMotionResult.CONTINUE;
-            return this._originalHandleDragOver.call(this, source, actor, x, y, time);
-        };
-
-        this._originalAcceptDrop = proto.acceptDrop;
-        proto.acceptDrop = function (source, actor, x, y, time) {
-            if (source?.metaWindow)
-                return false;
-            return this._originalAcceptDrop.call(this, source, actor, x, y, time);
-        };
-    }
-
-    _unblockWindowDragAndDrop() {
-        const proto = ThumbnailsBox.prototype;
-        if (this._originalHandleDragOver) {
-            proto.handleDragOver = this._originalHandleDragOver;
-            this._originalHandleDragOver = null;
-        }
-        if (this._originalAcceptDrop) {
-            proto.acceptDrop = this._originalAcceptDrop;
-            this._originalAcceptDrop = null;
-        }
     }
 
     _onCapturedEvent(event) {
@@ -370,13 +336,16 @@ export class WorkspaceDragController {
 
         this._dropAnimation = true;
 
-        // The backdrop fades out, from the dragged state back to the
-        // hidden list one, while still following the drag actor to its slot
-        this._dragFrame?.ease({
-            opacity: 0,
-            duration: 100,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
+        // The backdrop fades out, from the dragged state back to the hidden
+        // list one, while still following the drag actor to its slot; the
+        // active workspace border does not fade, so that it blends with the
+        // real indicator when the drag actor is removed
+        if (!workspace.active)
+            this._dragFrame?.ease({
+                opacity: 0,
+                duration: 100,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
         this._dragFrame?.ease({
             x: finalX,
             y: finalY,
