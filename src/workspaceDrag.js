@@ -326,11 +326,22 @@ export class WorkspaceDragController {
             for (let k = start; k <= end; k++) {
                 const neighbour = thumbnails[k];
                 const reference = thumbnails[k + step];
+                const translation = reference.x - neighbour.x;
                 neighbour.ease({
-                    translation_x: reference.x - neighbour.x,
+                    translation_x: translation,
                     duration: 250,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 });
+
+                // The active workspace border is a separate indicator actor,
+                // allocated by the box on top of the active thumbnail, so
+                // slide it along with it
+                if (neighbour.metaWorkspace.active)
+                    this._thumbnailsBox._indicator?.ease({
+                        translation_x: translation,
+                        duration: 250,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    });
             }
         }
 
@@ -374,6 +385,11 @@ export class WorkspaceDragController {
                         thumbnail.remove_all_transitions();
                         thumbnail.translation_x = 0;
                     });
+                    const indicator = this._thumbnailsBox?._indicator;
+                    if (indicator) {
+                        indicator.remove_all_transitions();
+                        indicator.translation_x = 0;
+                    }
 
                     this._appendEmptyWorkspaceIfNeeded();
                     this._syncWorkspacesViews();
@@ -415,6 +431,11 @@ export class WorkspaceDragController {
                 thumbnail.remove_all_transitions();
                 thumbnail.translation_x = 0;
             });
+            const indicator = this._thumbnailsBox?._indicator;
+            if (indicator) {
+                indicator.remove_all_transitions();
+                indicator.translation_x = 0;
+            }
             this._dropAnimation = false;
         }
         if (!this._dragging && !this._dragActor && !this._dragFrame) {
