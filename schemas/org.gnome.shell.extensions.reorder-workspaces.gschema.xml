@@ -11,7 +11,7 @@
       <summary>Opacity of the dragged thumbnail backdrop, from fully transparent (0) to fully opaque (1)</summary>
     </key>
     <key name="lock-last-workspace" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Prevent the last workspace from being dragged</summary>
     </key>
   </schema>

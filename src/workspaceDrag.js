@@ -407,15 +407,7 @@ export class WorkspaceDragController {
 
                     // The thumbnails are now allocated at their final
                     // position, so the temporary translations can go
-                    thumbnails.forEach(thumbnail => {
-                        thumbnail.remove_all_transitions();
-                        thumbnail.translation_x = 0;
-                    });
-                    const indicator = this._thumbnailsBox?._indicator;
-                    if (indicator) {
-                        indicator.remove_all_transitions();
-                        indicator.translation_x = 0;
-                    }
+                    this._clearTranslations();
 
                     this._appendEmptyWorkspaceIfNeeded();
                     this._syncWorkspacesViews();
@@ -453,31 +445,29 @@ export class WorkspaceDragController {
         if (this._dropAnimation) {
             this._dragActor?.remove_all_transitions();
             this._dragFrame?.remove_all_transitions();
-            this._thumbnailsBox?._thumbnails?.forEach(thumbnail => {
-                thumbnail.remove_all_transitions();
-                thumbnail.translation_x = 0;
-            });
-            const indicator = this._thumbnailsBox?._indicator;
-            if (indicator) {
-                indicator.remove_all_transitions();
-                indicator.translation_x = 0;
-            }
-            const placeholder = this._thumbnailsBox?._dropPlaceholder;
-            if (placeholder) {
-                placeholder.remove_all_transitions();
-                placeholder.opacity = 255;
-            }
-            if (this._thumbnailsBox) {
-                this._thumbnailsBox._dropPlaceholderPos = -1;
-                this._thumbnailsBox.queue_relayout();
-            }
             this._dropAnimation = false;
+            this._clearTranslations();
         }
         if (!this._dragging && !this._dragActor && !this._dragFrame) {
             this._resetPressState();
             return;
         }
         this._endDrag();
+    }
+
+    _clearTranslations() {
+        const box = this._thumbnailsBox;
+
+        box?._thumbnails?.forEach(thumbnail => {
+            thumbnail.remove_all_transitions();
+            thumbnail.translation_x = 0;
+        });
+
+        const indicator = box?._indicator;
+        if (indicator) {
+            indicator.remove_all_transitions();
+            indicator.translation_x = 0;
+        }
     }
 
     _endDrag() {
