@@ -6,9 +6,9 @@
       <summary>Show the insertion indicator while dragging a workspace</summary>
     </key>
     <key name="backdrop-opacity" type="d">
-      <range min="-1" max="1"/>
+      <range min="0" max="1"/>
       <default>0.3</default>
-      <summary>Relative change of the dragged thumbnail backdrop opacity, from fully transparent (-1) to the themed value (0) and up to fully opaque (1)</summary>
+      <summary>Opacity of the dragged thumbnail backdrop, from fully transparent (0) to fully opaque (1)</summary>
     </key>
     <key name="lock-last-workspace" type="b">
       <default>false</default>

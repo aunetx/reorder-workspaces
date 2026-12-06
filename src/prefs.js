@@ -22,7 +22,7 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
 
         const opacityRow = new Adw.ActionRow({title: _('Dragged backdrop opacity')});
         const opacityDefault = settings.get_default_value('backdrop-opacity').get_double();
-        const opacityAdjustment = Gtk.Adjustment.new(opacityDefault, -1, 1, 0.05, 0.1, 0);
+        const opacityAdjustment = Gtk.Adjustment.new(opacityDefault, 0, 1, 0.05, 0.1, 0);
         const opacityScale = new Gtk.Scale({
             orientation: Gtk.Orientation.HORIZONTAL,
             adjustment: opacityAdjustment,
