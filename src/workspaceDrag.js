@@ -304,46 +304,74 @@ export class WorkspaceDragController {
         this._dragging = false;
 
         const box = this._thumbnailsBox;
-        const target = box?._thumbnails?.[toIndex];
-        if (!target) {
+        const thumbnails = box?._thumbnails;
+        if (!thumbnails?.[toIndex]) {
             this._endDrag();
             return;
         }
 
-        // Drop smoothly: slide the drag actor to the slot the workspace
-        // will occupy, which is the one currently held by the thumbnail at
-        // the target index, and slide the neighbours to the position they
-        // will occupy at the same time. The list is only reordered once the
-        // slides finish, so that the layout does not change under the
+        // The insertion placeholder takes part in the layout, so compute the
+        // final position of every thumbnail in the layout without it, and
+        // animate the difference from the current position, gap closing
+        // included. The placeholder is only removed and the list reordered
+        // once the slides finish, so that the layout never changes under the
         // animation, then the real thumbnail is restored under the drag actor
-        const [finalX, finalY] = target.get_transformed_position();
-        const thumbnails = box._thumbnails;
+        const placeholderPos = box._dropPlaceholderPos;
+        let placeholderShift = 0;
+        if (placeholderPos !== -1) {
+            const [, placeholderWidth] =
+                box._dropPlaceholder.get_preferred_width(-1);
+            const spacing = box.get_theme_node().get_length('spacing');
+            placeholderShift = placeholderWidth + spacing;
+            if (Clutter.get_default_text_direction() ===
+                Clutter.TextDirection.RTL)
+                placeholderShift = -placeholderShift;
+        }
+        const baseX = index =>
+            thumbnails[index].x - (index >= placeholderPos
+                ? placeholderShift : 0);
+        const finalIndex = index => {
+            if (toIndex > fromIndex)
+                return index > fromIndex && index <= toIndex
+                    ? index - 1 : index;
+            return index >= toIndex && index < fromIndex ? index + 1 : index;
+        };
 
-        if (toIndex !== fromIndex) {
-            const [start, end, step] = toIndex > fromIndex
-                ? [fromIndex + 1, toIndex, -1]
-                : [toIndex, fromIndex - 1, 1];
-            for (let k = start; k <= end; k++) {
-                const neighbour = thumbnails[k];
-                const reference = thumbnails[k + step];
-                const translation = reference.x - neighbour.x;
-                neighbour.ease({
-                    translation_x: translation,
+        for (let k = 0; k < thumbnails.length; k++) {
+            if (k === fromIndex)
+                continue;
+            const delta = baseX(finalIndex(k)) - thumbnails[k].x;
+            if (delta === 0)
+                continue;
+            thumbnails[k].ease({
+                translation_x: delta,
+                duration: 250,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+
+            // The active workspace border is a separate indicator actor,
+            // allocated by the box on top of the active thumbnail, so slide
+            // it along with it
+            if (thumbnails[k].metaWorkspace.active)
+                box._indicator?.ease({
+                    translation_x: delta,
                     duration: 250,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 });
-
-                // The active workspace border is a separate indicator actor,
-                // allocated by the box on top of the active thumbnail, so
-                // slide it along with it
-                if (neighbour.metaWorkspace.active)
-                    this._thumbnailsBox._indicator?.ease({
-                        translation_x: translation,
-                        duration: 250,
-                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                    });
-            }
         }
+
+        let [finalX, finalY] =
+            thumbnails[toIndex].get_transformed_position();
+        if (toIndex >= placeholderPos)
+            finalX -= placeholderShift;
+
+        // The placeholder fades out while the gap it created closes
+        if (placeholderPos !== -1)
+            box._dropPlaceholder.ease({
+                opacity: 0,
+                duration: 100,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
 
         this._dropAnimation = true;
 
@@ -372,10 +400,8 @@ export class WorkspaceDragController {
             onComplete: () => {
                 this._dropAnimation = false;
 
-                if (box) {
+                if (box)
                     box._dropPlaceholderPos = -1;
-                    box.queue_relayout();
-                }
                 if (toIndex !== fromIndex) {
                     global.workspace_manager.reorder_workspace(workspace, toIndex);
 
@@ -436,6 +462,15 @@ export class WorkspaceDragController {
                 indicator.remove_all_transitions();
                 indicator.translation_x = 0;
             }
+            const placeholder = this._thumbnailsBox?._dropPlaceholder;
+            if (placeholder) {
+                placeholder.remove_all_transitions();
+                placeholder.opacity = 255;
+            }
+            if (this._thumbnailsBox) {
+                this._thumbnailsBox._dropPlaceholderPos = -1;
+                this._thumbnailsBox.queue_relayout();
+            }
             this._dropAnimation = false;
         }
         if (!this._dragging && !this._dragActor && !this._dragFrame) {
@@ -481,6 +516,10 @@ export class WorkspaceDragController {
         const box = this._thumbnailsBox;
         if (box) {
             box._dropPlaceholderPos = -1;
+            if (box._dropPlaceholder) {
+                box._dropPlaceholder.remove_all_transitions();
+                box._dropPlaceholder.opacity = 255;
+            }
             box.queue_relayout();
         }
 
