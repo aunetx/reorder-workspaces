@@ -160,8 +160,39 @@ export class WorkspaceDragController {
                 this._dragActor.x - this._frameOffset,
                 this._dragActor.y - this._frameOffset);
         }
-        this._dropIndex = this._insertIndexAt(x);
-        this._updateDropIndicator(this._dropIndex);
+        if (this._liveReorder)
+            this._liveReorderAt(x);
+        else {
+            this._dropIndex = this._insertIndexAt(x);
+            this._updateDropIndicator(this._dropIndex);
+        }
+    }
+
+    _liveReorderAt(stageX) {
+        const workspace = this._draggedThumbnail.metaWorkspace;
+        const manager = global.workspace_manager;
+        const fromIndex = workspace.index();
+
+        let index = this._insertIndexAt(stageX);
+        if (index > fromIndex)
+            index -= 1;
+
+        // The trailing workspace stays at the end
+        index = Math.max(0, Math.min(index, manager.n_workspaces - 2));
+
+        if (index !== fromIndex) {
+            manager.reorder_workspace(workspace, index);
+
+            // The reorder only queued a relayout; force it now, so that
+            // the next motion sees the updated positions
+            this._thumbnailsBox.allocate(this._thumbnailsBox.allocation);
+
+            this._syncWorkspacesViews();
+        }
+
+        // The workspace is already where it belongs: the drop will be a
+        // no-op reordering, only landing the drag actor on its slot
+        this._dropIndex = workspace.index();
     }
 
     _onButtonRelease(event) {
@@ -197,6 +228,11 @@ export class WorkspaceDragController {
     _startDrag() {
         this._dragging = true;
         this._dropIndex = this._draggedThumbnail.metaWorkspace.index();
+
+        // With the insertion indicator disabled, the list is reordered
+        // live instead, so the mode is fixed for the whole drag
+        this._liveReorder =
+            !this._settings.get_boolean('show-placeholder');
 
         // Backdrop behind the dragged thumbnail, so that it stands out from
         // the strip. Use the background color the thumbnail resolves to, so
@@ -667,6 +703,7 @@ export class WorkspaceDragController {
         this._dragFrame = null;
         this._frameOffset = 0;
         this._indicatorWasVisible = false;
+        this._liveReorder = false;
         this._dropAnimation = false;
     }
 

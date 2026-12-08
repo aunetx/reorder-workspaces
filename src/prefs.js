@@ -16,7 +16,7 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
 
         const showIndicator = new Adw.SwitchRow({
             title: _('Show insertion indicator'),
-            subtitle: _('Highlight where the dragged workspace will be moved'),
+            subtitle: _('Highlight where the dragged workspace will land; when disabled, the workspaces are reordered while dragging'),
         });
         settings.bind('show-placeholder', showIndicator, 'active', Gio.SettingsBindFlags.DEFAULT);
 

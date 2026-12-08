@@ -18,7 +18,7 @@ Supports GNOME Shell 45–50.
 
 ## Settings
 
-- **Show insertion indicator** — highlight where the dragged workspace will land
+- **Show insertion indicator** — highlight where the dragged workspace will land; when disabled, the workspaces are reordered live while dragging
 - **Dragged backdrop opacity** — opacity of the backdrop behind the dragged thumbnail, from 0 (none) to 1 (opaque)
 - **Fix workspace indicators after login** — recreate the workspace indicator dots when they break on login (enabled by default)
 
