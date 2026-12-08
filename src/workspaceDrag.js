@@ -250,25 +250,6 @@ export class WorkspaceDragController {
             this._fade(this._dragBackdrop, 255);
         }
 
-        if (isActive) {
-            this._dragFrame = new St.Widget({
-                reactive: false,
-                opacity: 0,
-                style_class: 'workspace-thumbnail-indicator',
-            });
-            Main.uiGroup.add_child(this._dragFrame);
-            this._fade(this._dragFrame, 255);
-
-            // The indicator style surrounds the thumbnail with its padding
-            // and border, like the box allocates it
-            const indicatorNode = this._dragFrame.get_theme_node();
-            this._frameOffset = indicatorNode.get_padding(St.Side.TOP) +
-                indicatorNode.get_border_width(St.Side.TOP);
-            this._dragFrame.set_size(
-                this._draggedThumbnail.width + 2 * this._frameOffset,
-                this._draggedThumbnail.height + 2 * this._frameOffset);
-        }
-
         // The workspace is moved, not copied: hide the original thumbnail
         // while keeping its allocated slot in the strip. The clone keeps its
         // own paint opacity, so this does not affect the dragged actor
@@ -298,9 +279,32 @@ export class WorkspaceDragController {
             this._pressPosition[1] - this._grabOffsetY);
         this._dragBackdrop?.set_position(
             this._dragActor.x, this._dragActor.y);
-        this._dragFrame?.set_position(
-            this._dragActor.x - this._frameOffset,
-            this._dragActor.y - this._frameOffset);
+
+        // The paint order is backdrop below, dragged thumbnail in the
+        // middle, and the active border above: like the box paints the real
+        // indicator over the thumbnail, so that the window clones inside the
+        // dragged thumbnail do not cover the rounded inner border corners
+        if (isActive) {
+            this._dragFrame = new St.Widget({
+                reactive: false,
+                opacity: 0,
+                style_class: 'workspace-thumbnail-indicator',
+            });
+            Main.uiGroup.add_child(this._dragFrame);
+            this._fade(this._dragFrame, 255);
+
+            // The indicator style surrounds the thumbnail with its padding
+            // and border, like the box allocates it
+            const indicatorNode = this._dragFrame.get_theme_node();
+            this._frameOffset = indicatorNode.get_padding(St.Side.TOP) +
+                indicatorNode.get_border_width(St.Side.TOP);
+            this._dragFrame.set_size(
+                this._draggedThumbnail.width + 2 * this._frameOffset,
+                this._draggedThumbnail.height + 2 * this._frameOffset);
+            this._dragFrame.set_position(
+                this._dragActor.x - this._frameOffset,
+                this._dragActor.y - this._frameOffset);
+        }
 
         this._updateDropIndicator(this._dropIndex);
     }
