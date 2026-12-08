@@ -193,8 +193,10 @@ export class WorkspaceDragController {
             thumbnails.splice(currentIndex, 1);
             thumbnails.splice(index, 0, this._draggedThumbnail);
 
-            // The splice only queued a relayout; force it now, so that
-            // the new allocations are known immediately
+            // The splice alone is invisible to clutter: queue a relayout,
+            // then force it now, so that the new allocations are known
+            // immediately
+            box.queue_relayout();
             box.allocate(box.allocation);
 
             // Slide the thumbnails from their previous positions to their
