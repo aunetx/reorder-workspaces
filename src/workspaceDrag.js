@@ -181,11 +181,48 @@ export class WorkspaceDragController {
         index = Math.max(0, Math.min(index, manager.n_workspaces - 2));
 
         if (index !== fromIndex) {
+            const box = this._thumbnailsBox;
+            const oldX = new Map(box._thumbnails.map(
+                thumbnail => [thumbnail, thumbnail.x]));
+            const oldIndicatorX = box._indicator?.x;
+
             manager.reorder_workspace(workspace, index);
 
             // The reorder only queued a relayout; force it now, so that
-            // the next motion sees the updated positions
-            this._thumbnailsBox.allocate(this._thumbnailsBox.allocation);
+            // the new allocations are known immediately
+            box.allocate(box.allocation);
+
+            // Slide the thumbnails from their previous positions to their
+            // new ones, instead of letting them jump
+            for (const thumbnail of box._thumbnails) {
+                const x = oldX.get(thumbnail);
+                if (x === undefined)
+                    continue;
+                const shift = x - thumbnail.x;
+                if (shift === 0)
+                    continue;
+                thumbnail.remove_all_transitions();
+                thumbnail.translation_x = shift;
+                thumbnail.ease({
+                    translation_x: 0,
+                    duration: 150,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            }
+
+            // The active workspace border is allocated on top of the
+            // active thumbnail, so slide it along with it
+            const indicator = box._indicator;
+            if (indicator && oldIndicatorX !== undefined &&
+                oldIndicatorX !== indicator.x) {
+                indicator.remove_all_transitions();
+                indicator.translation_x = oldIndicatorX - indicator.x;
+                indicator.ease({
+                    translation_x: 0,
+                    duration: 150,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            }
 
             this._syncWorkspacesViews();
         }
