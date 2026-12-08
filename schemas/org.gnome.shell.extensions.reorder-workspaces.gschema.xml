@@ -14,5 +14,10 @@
       <default>true</default>
       <summary>Prevent the last workspace from being dragged</summary>
     </key>
+    <key name="fix-workspace-indicators" type="b">
+      <default>true</default>
+      <summary>Fix the workspace indicators after login</summary>
+      <description>Recreate the workspace indicator dots a few seconds after login, as they sometimes disappear or shrink</description>
+    </key>
   </schema>
 </schemalist>

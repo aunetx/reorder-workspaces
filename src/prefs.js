@@ -42,9 +42,16 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         });
         settings.bind('lock-last-workspace', lockLast, 'active', Gio.SettingsBindFlags.DEFAULT);
 
+        const fixIndicators = new Adw.SwitchRow({
+            title: _('Fix the workspace indicators after login'),
+            subtitle: _('Recreate the workspace indicator dots a few seconds after login, as they sometimes break'),
+        });
+        settings.bind('fix-workspace-indicators', fixIndicators, 'active', Gio.SettingsBindFlags.DEFAULT);
+
         group.add(showIndicator);
         group.add(opacityRow);
         group.add(lockLast);
+        group.add(fixIndicators);
         page.add(group);
         window.add(page);
     }

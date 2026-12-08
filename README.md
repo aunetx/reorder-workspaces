@@ -21,6 +21,7 @@ Supports GNOME Shell 45–50.
 - **Show insertion indicator** — highlight where the dragged workspace will land
 - **Dragged backdrop opacity** — opacity of the backdrop behind the dragged thumbnail, from 0 (none) to 1 (opaque)
 - **Lock the last workspace** — prevent the trailing workspace from being dragged (enabled by default)
+- **Fix workspace indicators after login** — recreate the workspace indicator dots when they break on login (enabled by default)
 
 ## Install
 
