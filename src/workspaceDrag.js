@@ -199,6 +199,23 @@ export class WorkspaceDragController {
             box.queue_relayout();
             box.allocate(box.allocation);
 
+            // The shell draws the border at the active workspace's index
+            // slot, which does not follow the strip reordering: keep it
+            // over the active thumbnail itself
+            const indicator = box._indicator;
+            const active = thumbnails.find(t => t.metaWorkspace.active);
+            if (indicator && active) {
+                const node = indicator.get_theme_node();
+                const fullBorder = side =>
+                    node.get_padding(side) + node.get_border_width(side);
+                indicator.allocate(new Clutter.ActorBox({
+                    x1: active.x - fullBorder(St.Side.LEFT),
+                    y1: active.y - fullBorder(St.Side.TOP),
+                    x2: active.x + active.width + fullBorder(St.Side.RIGHT),
+                    y2: active.y + active.height + fullBorder(St.Side.BOTTOM),
+                }));
+            }
+
             // Slide the thumbnails from their previous positions to their
             // new ones, instead of letting them jump
             for (const thumbnail of thumbnails) {
@@ -219,7 +236,6 @@ export class WorkspaceDragController {
 
             // The active workspace border is allocated on top of the
             // active thumbnail, so slide it along with it
-            const indicator = box._indicator;
             if (indicator && oldIndicatorX !== undefined &&
                 oldIndicatorX !== indicator.x) {
                 indicator.remove_all_transitions();
