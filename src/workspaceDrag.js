@@ -386,11 +386,11 @@ export class WorkspaceDragController {
             let empty = hasWindows(workspace) ? null : workspace;
             for (let i = manager.n_workspaces - 1; i >= 0; i--) {
                 const ws = manager.get_workspace_by_index(i);
-                if (ws === empty || ws === active || hasWindows(ws))
+                if (ws === empty || hasWindows(ws))
                     continue;
                 if (empty === null)
                     empty = ws;
-                else
+                else if (ws !== active)
                     manager.remove_workspace(ws,
                         global.display.get_current_time());
             }
@@ -723,6 +723,11 @@ export class WorkspaceDragController {
 
     _updateDropIndicator(index) {
         const box = this._thumbnailsBox;
+
+        // The box only renders the placeholder between two thumbnails:
+        // asking for a position after the last one would leave it visible
+        // at a stale allocation, so clamp it to the last slot instead
+        index = Math.min(index, box._thumbnails.length - 1);
 
         // Hide the indicator when the drop would not move the workspace,
         // that is when it stays inside or right after its own thumbnail
