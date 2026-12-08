@@ -326,73 +326,97 @@ export class WorkspaceDragController {
             return;
         }
 
-        // The insertion placeholder takes part in the layout, so compute the
-        // final position of every thumbnail in the layout without it, and
-        // animate the difference from the current position, gap closing
-        // included. The placeholder is only removed and the list reordered
-        // once the slides finish, so that the layout never changes under the
-        // animation, then the real thumbnail is restored under the drag actor
-        const placeholderPos = box._dropPlaceholderPos;
-        let placeholderShift = 0;
-        if (placeholderPos !== -1) {
-            const [, placeholderWidth] =
-                box._dropPlaceholder.get_preferred_width(-1);
-            const spacing = box.get_theme_node().get_length('spacing');
-            placeholderShift = placeholderWidth + spacing;
-            if (Clutter.get_default_text_direction() ===
-                Clutter.TextDirection.RTL)
-                placeholderShift = -placeholderShift;
-        }
-        const baseX = index =>
-            thumbnails[index].x - (index >= placeholderPos
-                ? placeholderShift : 0);
-        const finalIndex = index => {
-            if (toIndex > fromIndex)
-                return index > fromIndex && index <= toIndex
-                    ? index - 1 : index;
-            return index >= toIndex && index < fromIndex ? index + 1 : index;
-        };
+        const real = this._draggedThumbnail;
+        const cloneX = this._dragActor.x;
+        const cloneY = this._dragActor.y;
+        const placeholderWasShown = box._dropPlaceholderPos !== -1;
+        const indicator = box._indicator;
+        const indicatorWasVisible = !!indicator?.visible;
+        const [indicatorX] = indicatorWasVisible
+            ? indicator.get_transformed_position() : [0];
 
-        for (let k = 0; k < thumbnails.length; k++) {
-            if (k === fromIndex)
-                continue;
-            const delta = baseX(finalIndex(k)) - thumbnails[k].x;
-            if (delta === 0)
-                continue;
-            thumbnails[k].ease({
-                translation_x: delta,
-                duration: 250,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
+        this._dropAnimation = true;
 
-            // The active workspace border is a separate indicator actor,
-            // allocated by the box on top of the active thumbnail, so slide
-            // it along with it
-            if (thumbnails[k].metaWorkspace.active)
-                box._indicator?.ease({
-                    translation_x: delta,
-                    duration: 250,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
+        // The list is reordered right away, and the box reallocated
+        // synchronously, so that every thumbnail lands on its final
+        // allocation before anything is animated. The visuals from before
+        // the reordering are then kept with temporary translations, which
+        // are animated back to zero. Nothing changes under the animation,
+        // so its end cannot be out of sync with the layout anymore
+        const oldX = new Map(thumbnails.map(
+            thumbnail => [thumbnail, thumbnail.x]));
+
+        box._dropPlaceholderPos = -1;
+        if (toIndex !== fromIndex) {
+            global.workspace_manager.reorder_workspace(workspace, toIndex);
+
+            this._appendEmptyWorkspaceIfNeeded();
+
+            // The reorder only queued a relayout; force it now, so that the
+            // final allocations are known immediately
+            box.allocate(box.allocation);
+
+            this._syncWorkspacesViews();
         }
 
-        let [finalX, finalY] =
-            thumbnails[toIndex].get_transformed_position();
-        if (toIndex >= placeholderPos)
-            finalX -= placeholderShift;
+        const [finalX, finalY] = real.get_transformed_position();
+
+        // The real thumbnail takes over from the clone: it is restored at
+        // its final allocation and shifted onto the clone with a
+        // translation, which then animates back to zero, so that the
+        // thumbnail never changes identity during the animation
+        real.opacity = 255;
+        real.translation_x = cloneX - finalX;
+        real.translation_y = cloneY - finalY;
+        this._dragActor.destroy();
+        this._dragActor = null;
+
+        // Keep the dragged thumbnail above the ones it crosses, but below
+        // the active workspace border, like the box paints them
+        if (indicator)
+            box.set_child_below_sibling(real, indicator);
+        else
+            box.set_child_above_sibling(real, null);
+
+        const slide = actor => actor.ease({
+            translation_x: 0,
+            duration: 250,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+
+        // Shift the thumbnails back to where they were before the
+        // reordering, then animate the shifts to zero, gap closing included
+        for (const [thumbnail, x] of oldX) {
+            if (thumbnail === real)
+                continue;
+            const shift = x - thumbnail.x;
+            if (shift === 0)
+                continue;
+            thumbnail.translation_x = shift;
+            slide(thumbnail);
+        }
+
+        // The active workspace border is allocated by the box on top of the
+        // active thumbnail, so slide it along with it
+        if (indicatorWasVisible) {
+            const shift =
+                indicatorX - indicator.get_transformed_position()[0];
+            if (shift !== 0) {
+                indicator.translation_x = shift;
+                slide(indicator);
+            }
+        }
 
         // The placeholder fades out while the gap it created closes
-        if (placeholderPos !== -1)
+        if (placeholderWasShown)
             box._dropPlaceholder.ease({
                 opacity: 0,
                 duration: 100,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
 
-        this._dropAnimation = true;
-
         // The backdrop fades out, from the dragged state back to the hidden
-        // list one, while still following the drag actor to its slot; the
+        // list one, while still following the thumbnail to its slot; the
         // active workspace border does not fade, so that it blends with the
         // real indicator when the drag actor is removed
         this._fade(this._dragBackdrop, 0);
@@ -403,7 +427,7 @@ export class WorkspaceDragController {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
         this._dragFrame?.ease({
-            // The frame wraps the drag actor with its border, so it targets
+            // The frame wraps the thumbnail with its border, so it targets
             // the same slot offset by that border
             x: finalX - this._frameOffset,
             y: finalY - this._frameOffset,
@@ -411,26 +435,17 @@ export class WorkspaceDragController {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
 
-        this._dragActor.ease({
-            x: finalX,
-            y: finalY,
+        real.ease({
+            translation_x: 0,
+            translation_y: 0,
             duration: 250,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this._dropAnimation = false;
 
-                if (box)
-                    box._dropPlaceholderPos = -1;
-                if (toIndex !== fromIndex) {
-                    global.workspace_manager.reorder_workspace(workspace, toIndex);
-
-                    // The thumbnails are now allocated at their final
-                    // position, so the temporary translations can go
-                    this._clearTranslations();
-
-                    this._appendEmptyWorkspaceIfNeeded();
-                    this._syncWorkspacesViews();
-                }
+                // The allocations are already final, so the translations
+                // can go without any visual change
+                this._clearTranslations();
                 this._endDrag();
             },
         });
@@ -482,7 +497,6 @@ export class WorkspaceDragController {
 
     _cancelDrag() {
         if (this._dropAnimation) {
-            this._dragActor?.remove_all_transitions();
             this._dragBackdrop?.remove_all_transitions();
             this._dragFrame?.remove_all_transitions();
             this._dropAnimation = false;
