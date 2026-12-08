@@ -311,27 +311,28 @@ export class WorkspaceDragController {
 
     _finishDrag() {
         const workspace = this._draggedThumbnail.metaWorkspace;
+        const manager = global.workspace_manager;
         const fromIndex = workspace.index();
-        let toIndex = this._dropIndex;
-
-        if (toIndex > fromIndex)
-            toIndex -= 1;
+        const hasWindows = ws =>
+            ws.list_windows().some(w => !w.is_on_all_workspaces());
 
         // The workspace may have been destroyed meanwhile, for example by
         // the shell pruning the empty dynamic ones
-        if (fromIndex < 0 ||
-            fromIndex >= global.workspace_manager.n_workspaces) {
+        if (fromIndex < 0 || fromIndex >= manager.n_workspaces) {
             this._endDrag();
             return;
         }
+
+        let toIndex = this._dropIndex;
+        if (toIndex > fromIndex)
+            toIndex -= 1;
+        toIndex = Math.max(0, Math.min(toIndex, manager.n_workspaces - 1));
 
         // The shell prunes the empty workspaces that do not sit right
         // after the last non-empty one, so dropping an empty dynamic
         // workspace anywhere else would get it destroyed mid-animation;
         // treat those drops as no-ops instead
-        if (Meta.prefs_get_dynamic_workspaces() &&
-            !workspace.list_windows().some(w => !w.is_on_all_workspaces())) {
-            const manager = global.workspace_manager;
+        if (Meta.prefs_get_dynamic_workspaces() && !hasWindows(workspace)) {
             const order = [];
             for (let i = 0; i < manager.n_workspaces; i++)
                 order.push(manager.get_workspace_by_index(i));
@@ -339,7 +340,7 @@ export class WorkspaceDragController {
             order.splice(toIndex, 0, workspace);
             let lastNonEmpty = -1;
             order.forEach((ws, index) => {
-                if (ws.list_windows().some(w => !w.is_on_all_workspaces()))
+                if (hasWindows(ws))
                     lastNonEmpty = index;
             });
             if (toIndex !== lastNonEmpty + 1)
@@ -349,8 +350,7 @@ export class WorkspaceDragController {
         this._dragging = false;
 
         const box = this._thumbnailsBox;
-        const thumbnails = box?._thumbnails;
-        if (!thumbnails?.[toIndex]) {
+        if (!box?._thumbnails?.[toIndex]) {
             this._endDrag();
             return;
         }
@@ -369,28 +369,64 @@ export class WorkspaceDragController {
         // the reordering are then kept with temporary translations, which
         // are animated back to zero. Nothing changes under the animation,
         // so its end cannot be out of sync with the layout anymore
-        const oldX = new Map(thumbnails.map(
+        const oldX = new Map(box._thumbnails.map(
             thumbnail => [thumbnail, thumbnail.x]));
 
         box._dropPlaceholderPos = -1;
-        if (toIndex !== fromIndex) {
-            global.workspace_manager.reorder_workspace(workspace, toIndex);
+        if (toIndex !== fromIndex)
+            manager.reorder_workspace(workspace, toIndex);
 
-            this._appendEmptyWorkspaceIfNeeded();
-
-            this._syncWorkspacesViews();
+        // The shell keeps a single empty dynamic workspace, right after
+        // the last non-empty one, and destroys the others; restoring that
+        // order ourselves avoids having workspaces destroyed under the
+        // drop animation, which would leave stale references and broken
+        // layouts behind
+        if (Meta.prefs_get_dynamic_workspaces()) {
+            const active = manager.get_active_workspace();
+            let empty = hasWindows(workspace) ? null : workspace;
+            for (let i = manager.n_workspaces - 1; i >= 0; i--) {
+                const ws = manager.get_workspace_by_index(i);
+                if (ws === empty || ws === active || hasWindows(ws))
+                    continue;
+                if (empty === null)
+                    empty = ws;
+                else
+                    manager.remove_workspace(ws,
+                        global.display.get_current_time());
+            }
+            if (empty) {
+                let lastNonEmpty = -1;
+                for (let i = 0; i < manager.n_workspaces; i++) {
+                    if (hasWindows(manager.get_workspace_by_index(i)))
+                        lastNonEmpty = i;
+                }
+                const index = Math.min(lastNonEmpty + 1,
+                    manager.n_workspaces - 1);
+                if (empty.index() >= 0 && empty.index() !== index)
+                    manager.reorder_workspace(empty, index);
+            } else {
+                this._appendEmptyWorkspaceIfNeeded();
+            }
         }
+
         if (toIndex !== fromIndex || placeholderWasShown) {
-            // The reorder and the placeholder removal only queued a
-            // relayout; force it now, so that the final allocations are
-            // known immediately
+            // The reordering only queued a relayout; force it now, so that
+            // the final allocations are known immediately
             box.allocate(box.allocation);
         }
+        this._syncWorkspacesViews();
 
-        // The thumbnail to land on is the dragged one itself now, since
-        // the list has already been reordered
-        const [finalX, finalY] =
-            thumbnails[toIndex].get_transformed_position();
+        // The dragged thumbnail is the one landing on the drop slot: find
+        // it back in the reordered list, as its index may have changed
+        // when the empty workspaces were moved back in place
+        const dragged = box._thumbnails.find(
+            thumbnail => thumbnail.metaWorkspace === workspace);
+        if (!dragged) {
+            this._dropAnimation = false;
+            this._endDrag();
+            return;
+        }
+        const [finalX, finalY] = dragged.get_transformed_position();
 
         const slide = actor => actor.ease({
             translation_x: 0,
@@ -400,7 +436,10 @@ export class WorkspaceDragController {
 
         // Shift the thumbnails back to where they were before the
         // reordering, then animate the shifts to zero, gap closing included
-        for (const [thumbnail, x] of oldX) {
+        for (const thumbnail of box._thumbnails) {
+            const x = oldX.get(thumbnail);
+            if (x === undefined)
+                continue;
             const shift = x - thumbnail.x;
             if (shift === 0)
                 continue;
@@ -548,10 +587,16 @@ export class WorkspaceDragController {
             if (indicator && this._indicatorWasVisible) {
                 indicator.visible = true;
 
-                // Force the corners to be repainted, working around the
-                // rendering artifacts left by the reallocation while the
-                // indicator was hidden
-                indicator.queue_redraw();
+                // Force the rounded corners to be repainted, working
+                // around the rendering artifacts left by the reallocation
+                // while the indicator was hidden; do it again right before
+                // the next redraw, once the reallocation is done
+                const repaint = () => {
+                    indicator.queue_redraw();
+                    this._thumbnailsBox?.queue_redraw();
+                };
+                repaint();
+                Meta.later_add(Meta.LaterType.BEFORE_REDRAW, repaint);
             }
         } catch {
             // The indicator may be gone
