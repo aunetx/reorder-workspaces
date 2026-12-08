@@ -110,8 +110,9 @@ export class WorkspaceDragController {
         if (!thumbnail)
             return Clutter.EVENT_PROPAGATE;
 
-        if (this._settings.get_boolean('lock-last-workspace') &&
-            thumbnail.metaWorkspace.index() ===
+        // The last workspace is the trailing one, which the shell manages:
+        // never let it be dragged
+        if (thumbnail.metaWorkspace.index() ===
             global.workspace_manager.n_workspaces - 1)
             return Clutter.EVENT_PROPAGATE;
 
@@ -131,7 +132,7 @@ export class WorkspaceDragController {
     }
 
     _onMotion(event) {
-        if (!this._pressed)
+        if (!this._pressed || this._dropAnimation)
             return Clutter.EVENT_PROPAGATE;
 
         if (!this._dragging) {
@@ -310,6 +311,14 @@ export class WorkspaceDragController {
     }
 
     _finishDrag() {
+        if (this._dropAnimation)
+            return;
+
+        // The drop animation takes over from here: any motion must not
+        // start a new drag before the cleanup has run, or the actors of
+        // the first animation would be orphaned
+        this._pressed = false;
+
         const workspace = this._draggedThumbnail.metaWorkspace;
         const manager = global.workspace_manager;
         const fromIndex = workspace.index();

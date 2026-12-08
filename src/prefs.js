@@ -36,12 +36,6 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
         opacityScale.add_mark(opacityDefault, Gtk.PositionType.TOP, _('Default'));
         opacityRow.add_suffix(opacityScale);
 
-        const lockLast = new Adw.SwitchRow({
-            title: _('Lock the last workspace'),
-            subtitle: _('Prevent the trailing workspace from being dragged'),
-        });
-        settings.bind('lock-last-workspace', lockLast, 'active', Gio.SettingsBindFlags.DEFAULT);
-
         const fixIndicators = new Adw.SwitchRow({
             title: _('Fix the workspace indicators after login'),
             subtitle: _('Recreate the workspace indicator dots a few seconds after login, as they sometimes break'),
@@ -50,7 +44,6 @@ export default class ReorderWorkspacesPreferences extends ExtensionPreferences {
 
         group.add(showIndicator);
         group.add(opacityRow);
-        group.add(lockLast);
         group.add(fixIndicators);
         page.add(group);
         window.add(page);
