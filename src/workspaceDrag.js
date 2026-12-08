@@ -161,40 +161,45 @@ export class WorkspaceDragController {
                 this._dragActor.y - this._frameOffset);
         }
         if (this._liveReorder)
-            this._liveReorderAt(x);
+            this._visualReorderAt(x);
         else {
             this._dropIndex = this._insertIndexAt(x);
             this._updateDropIndicator(this._dropIndex);
         }
     }
 
-    _liveReorderAt(stageX) {
-        const workspace = this._draggedThumbnail.metaWorkspace;
-        const manager = global.workspace_manager;
-        const fromIndex = workspace.index();
+    _visualReorderAt(stageX) {
+        const box = this._thumbnailsBox;
+        const thumbnails = box._thumbnails;
+        const currentIndex = thumbnails.indexOf(this._draggedThumbnail);
+        if (currentIndex === -1)
+            return;
 
         let index = this._insertIndexAt(stageX);
-        if (index > fromIndex)
+        if (index > currentIndex)
             index -= 1;
 
         // The trailing workspace stays at the end
-        index = Math.max(0, Math.min(index, manager.n_workspaces - 2));
+        index = Math.max(0, Math.min(index, thumbnails.length - 2));
 
-        if (index !== fromIndex) {
-            const box = this._thumbnailsBox;
-            const oldX = new Map(box._thumbnails.map(
+        if (index !== currentIndex) {
+            const oldX = new Map(thumbnails.map(
                 thumbnail => [thumbnail, thumbnail.x]));
             const oldIndicatorX = box._indicator?.x;
 
-            manager.reorder_workspace(workspace, index);
+            // Reorder the strip only: the workspaces themselves are
+            // reordered on drop, so that the overview does not change
+            // while dragging
+            thumbnails.splice(currentIndex, 1);
+            thumbnails.splice(index, 0, this._draggedThumbnail);
 
-            // The reorder only queued a relayout; force it now, so that
+            // The splice only queued a relayout; force it now, so that
             // the new allocations are known immediately
             box.allocate(box.allocation);
 
             // Slide the thumbnails from their previous positions to their
             // new ones, instead of letting them jump
-            for (const thumbnail of box._thumbnails) {
+            for (const thumbnail of thumbnails) {
                 const x = oldX.get(thumbnail);
                 if (x === undefined)
                     continue;
@@ -223,13 +228,10 @@ export class WorkspaceDragController {
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 });
             }
-
-            this._syncWorkspacesViews();
         }
 
-        // The workspace is already where it belongs: the drop will be a
-        // no-op reordering, only landing the drag actor on its slot
-        this._dropIndex = workspace.index();
+        // The drop will reorder the workspaces to this very slot
+        this._dropIndex = thumbnails.indexOf(this._draggedThumbnail);
     }
 
     _onButtonRelease(event) {
@@ -266,8 +268,8 @@ export class WorkspaceDragController {
         this._dragging = true;
         this._dropIndex = this._draggedThumbnail.metaWorkspace.index();
 
-        // With the insertion indicator disabled, the list is reordered
-        // live instead, so the mode is fixed for the whole drag
+        // With the insertion indicator disabled, the strip is reordered
+        // while dragging instead, so the mode is fixed for the whole drag
         this._liveReorder =
             !this._settings.get_boolean('show-placeholder');
 
@@ -406,7 +408,10 @@ export class WorkspaceDragController {
         }
 
         let toIndex = this._dropIndex;
-        if (toIndex > fromIndex)
+
+        // An insertion index needs converting to a position; the strip
+        // reordering mode already tracks the position directly
+        if (!this._liveReorder && toIndex > fromIndex)
             toIndex -= 1;
         toIndex = Math.max(0, Math.min(toIndex, manager.n_workspaces - 1));
 
@@ -664,6 +669,19 @@ export class WorkspaceDragController {
     }
 
     _endDrag() {
+        // Restore the thumbnail order the shell expects, in case the strip
+        // was only reordered visually during the drag
+        try {
+            const box = this._thumbnailsBox;
+            if (box?._thumbnails) {
+                box._thumbnails.sort((a, b) =>
+                    a.metaWorkspace.index() - b.metaWorkspace.index());
+                box.queue_relayout();
+            }
+        } catch {
+            // The box may be gone
+        }
+
         try {
             const indicator = this._thumbnailsBox?._indicator;
             if (indicator && this._indicatorWasVisible) {
