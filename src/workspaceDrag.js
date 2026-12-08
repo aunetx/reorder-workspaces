@@ -317,6 +317,35 @@ export class WorkspaceDragController {
         if (toIndex > fromIndex)
             toIndex -= 1;
 
+        // The workspace may have been destroyed meanwhile, for example by
+        // the shell pruning the empty dynamic ones
+        if (fromIndex < 0 ||
+            fromIndex >= global.workspace_manager.n_workspaces) {
+            this._endDrag();
+            return;
+        }
+
+        // The shell prunes the empty workspaces that do not sit right
+        // after the last non-empty one, so dropping an empty dynamic
+        // workspace anywhere else would get it destroyed mid-animation;
+        // treat those drops as no-ops instead
+        if (Meta.prefs_get_dynamic_workspaces() &&
+            !workspace.list_windows().some(w => !w.is_on_all_workspaces())) {
+            const manager = global.workspace_manager;
+            const order = [];
+            for (let i = 0; i < manager.n_workspaces; i++)
+                order.push(manager.get_workspace_by_index(i));
+            order.splice(fromIndex, 1);
+            order.splice(toIndex, 0, workspace);
+            let lastNonEmpty = -1;
+            order.forEach((ws, index) => {
+                if (ws.list_windows().some(w => !w.is_on_all_workspaces()))
+                    lastNonEmpty = index;
+            });
+            if (toIndex !== lastNonEmpty + 1)
+                toIndex = fromIndex;
+        }
+
         this._dragging = false;
 
         const box = this._thumbnailsBox;
@@ -326,9 +355,6 @@ export class WorkspaceDragController {
             return;
         }
 
-        const real = this._draggedThumbnail;
-        const cloneX = this._dragActor.x;
-        const cloneY = this._dragActor.y;
         const placeholderWasShown = box._dropPlaceholderPos !== -1;
         const indicator = box._indicator;
         const indicatorWasVisible = !!indicator?.visible;
@@ -352,31 +378,19 @@ export class WorkspaceDragController {
 
             this._appendEmptyWorkspaceIfNeeded();
 
-            // The reorder only queued a relayout; force it now, so that the
-            // final allocations are known immediately
-            box.allocate(box.allocation);
-
             this._syncWorkspacesViews();
         }
+        if (toIndex !== fromIndex || placeholderWasShown) {
+            // The reorder and the placeholder removal only queued a
+            // relayout; force it now, so that the final allocations are
+            // known immediately
+            box.allocate(box.allocation);
+        }
 
-        const [finalX, finalY] = real.get_transformed_position();
-
-        // The real thumbnail takes over from the clone: it is restored at
-        // its final allocation and shifted onto the clone with a
-        // translation, which then animates back to zero, so that the
-        // thumbnail never changes identity during the animation
-        real.opacity = 255;
-        real.translation_x = cloneX - finalX;
-        real.translation_y = cloneY - finalY;
-        this._dragActor.destroy();
-        this._dragActor = null;
-
-        // Keep the dragged thumbnail above the ones it crosses, but below
-        // the active workspace border, like the box paints them
-        if (indicator)
-            box.set_child_below_sibling(real, indicator);
-        else
-            box.set_child_above_sibling(real, null);
+        // The thumbnail to land on is the dragged one itself now, since
+        // the list has already been reordered
+        const [finalX, finalY] =
+            thumbnails[toIndex].get_transformed_position();
 
         const slide = actor => actor.ease({
             translation_x: 0,
@@ -387,8 +401,6 @@ export class WorkspaceDragController {
         // Shift the thumbnails back to where they were before the
         // reordering, then animate the shifts to zero, gap closing included
         for (const [thumbnail, x] of oldX) {
-            if (thumbnail === real)
-                continue;
             const shift = x - thumbnail.x;
             if (shift === 0)
                 continue;
@@ -416,7 +428,7 @@ export class WorkspaceDragController {
             });
 
         // The backdrop fades out, from the dragged state back to the hidden
-        // list one, while still following the thumbnail to its slot; the
+        // list one, while still following the drag actor to its slot; the
         // active workspace border does not fade, so that it blends with the
         // real indicator when the drag actor is removed
         this._fade(this._dragBackdrop, 0);
@@ -427,7 +439,7 @@ export class WorkspaceDragController {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
         this._dragFrame?.ease({
-            // The frame wraps the thumbnail with its border, so it targets
+            // The frame wraps the drag actor with its border, so it targets
             // the same slot offset by that border
             x: finalX - this._frameOffset,
             y: finalY - this._frameOffset,
@@ -435,9 +447,13 @@ export class WorkspaceDragController {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
 
-        real.ease({
-            translation_x: 0,
-            translation_y: 0,
+        // The clone keeps the drag actor visible above the whole overview,
+        // as the real thumbnail would be clipped or painted under the
+        // workspaces display; it lands exactly on the final allocation of
+        // the real thumbnail, which is restored underneath on completion
+        this._dragActor.ease({
+            x: finalX,
+            y: finalY,
             duration: 250,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
@@ -497,6 +513,7 @@ export class WorkspaceDragController {
 
     _cancelDrag() {
         if (this._dropAnimation) {
+            this._dragActor?.remove_all_transitions();
             this._dragBackdrop?.remove_all_transitions();
             this._dragFrame?.remove_all_transitions();
             this._dropAnimation = false;
@@ -527,8 +544,15 @@ export class WorkspaceDragController {
 
     _endDrag() {
         try {
-            if (this._thumbnailsBox?._indicator && this._indicatorWasVisible)
-                this._thumbnailsBox._indicator.visible = true;
+            const indicator = this._thumbnailsBox?._indicator;
+            if (indicator && this._indicatorWasVisible) {
+                indicator.visible = true;
+
+                // Force the corners to be repainted, working around the
+                // rendering artifacts left by the reallocation while the
+                // indicator was hidden
+                indicator.queue_redraw();
+            }
         } catch {
             // The indicator may be gone
         }
